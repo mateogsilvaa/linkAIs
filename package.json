@@ -1,0 +1,19 @@
+{
+  "name": "aiplatform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LinkAIs: panel local para coordinar Claude y Codex en proyectos grandes",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "app:build": "node app/build.mjs",
+    "claude:login": "claude auth login"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358"
+  }
+}

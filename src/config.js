@@ -1,0 +1,42 @@
+import os from 'node:os';
+import path from 'node:path';
+
+// Datos y copias de trabajo fuera de los repositorios del usuario.
+export const HOME = process.env.AIP_HOME || path.join(os.homedir(), '.aiplatform');
+export const PORT = Number(process.env.AIP_PORT || 4317);
+
+export const DEFAULT_LIMITS = {
+  // Porcentaje del plan a partir del cual la plataforma deja de usar cada IA.
+  claude: { short: 80, week: 80 },
+  codex: { short: 80, week: 80 },
+};
+
+export const DEFAULT_PROJECT_SETTINGS = {
+  // Tokens nuevos (sin caché) por IA en los últimos 7 días. 0 = sin tope propio.
+  weeklyTokens: { claude: 0, codex: 0 },
+  coordinator: 'claude',
+  coordinatorModel: 'sonnet',
+  maxTasks: 8,
+  secondOpinion: true,
+  // Qué IAs pueden recibir archivos y mensajes de este proyecto.
+  allow: { claude: true, codex: true },
+  // Nombres de servidores MCP que los planes pueden usar, y búsqueda en internet.
+  connections: [],
+  web: false,
+  notes: '',
+};
+
+export const CLAUDE_MODELS = [
+  { id: 'opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], hint: 'el más capaz y el que más cuota gasta' },
+  { id: 'sonnet', efforts: ['low', 'medium', 'high'], hint: 'equilibrado' },
+  { id: 'haiku', efforts: [], hint: 'rápido y barato, tareas sencillas' },
+];
+
+// Los agentes usan la suscripción, nunca una clave de API que haya en el entorno.
+export function agentEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) {
+    if (/^(ANTHROPIC_|CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_|OPENAI_|CODEX_API_KEY)/i.test(k)) delete env[k];
+  }
+  return env;
+}

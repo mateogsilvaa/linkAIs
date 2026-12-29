@@ -1,0 +1,91 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { runJsonl, ask } from '../proc.js';
+import { CLAUDE_MODELS } from '../config.js';
+import { claudeConfig } from '../connections.js';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
+
+// Claude no tiene sandbox en Windows: fuera de esta lista solo pasan los comandos que Claude Code considera de solo lectura.
+const COMMANDS = ['npm test *', 'npm test', 'npm run *', 'npm ci', 'npm install *', 'npm install', 'node --test *', 'python -m pytest *', 'pytest *',
+  'git status *', 'git diff *', 'git log *', 'git show *'];
+
+export const claude = {
+  id: 'claude',
+  models: async () => CLAUDE_MODELS,
+
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], onEvent = () => {}, signal }) {
+    const tools = ['Read', 'Glob', 'Grep'];
+    if (mode === 'write') tools.push('Edit', 'Write', 'Bash');
+    if (subagents) tools.push('Agent');
+    if (web) tools.push('WebSearch', 'WebFetch');
+    const allowed = [...(mode === 'write' ? COMMANDS.map((c) => `Bash(${c})`) : []), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`)];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence',
+      '--tools', tools.join(','), '--permission-mode', mode === 'write' ? 'acceptEdits' : 'dontAsk'];
+    if (allowed.length) args.push('--allowedTools', allowed.join(','));
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
+    if (schema) args.push('--json-schema', JSON.stringify(schema));
+    // Puede llevar claves: va en un archivo temporal, no en la línea de comandos.
+    const mcpFile = connections.length ? path.join(os.tmpdir(), `aip-${randomUUID()}.json`) : null;
+    if (mcpFile) { fs.writeFileSync(mcpFile, JSON.stringify(claudeConfig(connections)), { mode: 0o600 }); args.push('--mcp-config', mcpFile); }
+    let result;
+    const { code, stderr } = await runJsonl(BIN, args, {
+      cwd, input: prompt, signal,
+      onJson(m) {
+        if (m.type === 'assistant') {
+          for (const b of m.message?.content ?? []) {
+            if (b.type === 'text' && b.text.trim()) onEvent({ kind: 'text', text: b.text });
+            if (b.type === 'tool_use' && b.name !== 'StructuredOutput') {
+              const i = b.input ?? {};
+              onEvent({ kind: 'tool', text: `${b.name} ${i.file_path ?? i.command ?? i.pattern ?? i.description ?? ''}`.trim() });
+            }
+          }
+        }
+        if (m.type === 'system' && m.subtype === 'init') for (const s of m.mcp_servers ?? []) if (s.status === 'failed' || s.status === 'needs-auth') onEvent({ kind: 'text', text: `No se ha podido usar la conexión ${s.name}` });
+        if (m.type === 'result') result = m;
+      },
+    }).finally(() => { if (mcpFile) fs.rmSync(mcpFile, { force: true }); });
+    if (!result) throw new Error(`Claude terminó sin resultado (código ${code}). ${stderr}`.trim());
+    const u = result.usage ?? {};
+    const usage = {
+      model: Object.keys(result.modelUsage ?? {}).join(', ') || model,
+      fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+      cached: u.cache_read_input_tokens ?? 0,
+      output: u.output_tokens ?? 0,
+    };
+    // modelUsage incluye también a los subagentes.
+    const per = Object.values(result.modelUsage ?? {});
+    if (per.length) {
+      usage.fresh = per.reduce((a, x) => a + x.inputTokens + x.cacheCreationInputTokens, 0);
+      usage.cached = per.reduce((a, x) => a + x.cacheReadInputTokens, 0);
+      usage.output = per.reduce((a, x) => a + x.outputTokens, 0);
+    }
+    if (result.is_error || (schema && !result.structured_output)) {
+      throw Object.assign(new Error(`Claude: ${result.result || result.subtype || stderr || 'error desconocido'}`), { usage });
+    }
+    return { text: result.result ?? '', json: result.structured_output, usage };
+  },
+
+  async quota() {
+    const res = await ask(BIN, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence'], {
+      first: [
+        { type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } },
+        { type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage' } },
+      ],
+      onMessage(m) {
+        if (m.type !== 'control_response' || m.response?.request_id !== 'usage') return;
+        if (m.response.subtype !== 'success') throw new Error(m.response.error || 'No se pudo leer la cuota');
+        return m.response.response;
+      },
+    });
+    const rl = res.rate_limits;
+    if (!rl?.five_hour && !rl?.seven_day) throw new Error('Claude no ha devuelto su cuota. ¿Has iniciado sesión?');
+    const w = (id, label, x) => x && { id, label, pct: x.utilization, resetsAt: x.resets_at ? Date.parse(x.resets_at) : null };
+    return { plan: res.subscription_type, windows: [w('short', '5 horas', rl.five_hour), w('week', 'Semana', rl.seven_day)].filter(Boolean), blocked: null };
+  },
+};

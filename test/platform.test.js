@@ -1,0 +1,199 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { git } from '../src/git.js';
+import { citedFiles } from '../src/providers/local.js';
+import { T, until, setup } from './setup.js';
+
+describe('plataforma', { concurrency: 5 }, () => {
+test('plan, aprobación, revisión cruzada e integración', async (t) => {
+  const x = await setup(t);
+  const run = await x.plan();
+  assert.equal(run.status, 'proposed');
+  assert.ok(!x.calls.some((c) => c.mode === 'write'), 'nada escribe antes de aprobar');
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  const ready = await x.reach('ready');
+  assert.equal(ready.tasks[0].review.by, 'claude');
+  assert.equal(fs.readdirSync(x.dir).filter((f) => f.endsWith('.txt')).length, 0, 'el proyecto no cambia hasta integrar');
+  assert.match((await x.api('GET', `/api/runs/${run.id}/diff`)).diff, /new file/);
+  await x.api('POST', `/api/runs/${run.id}/merge`);
+  assert.equal(fs.readdirSync(x.dir).filter((f) => f.endsWith('.txt')).length, 1);
+  assert.equal(await git(x.dir, 'branch', '--list', 'aip/*'), '');
+  assert.ok(!fs.existsSync(ready.worktree));
+  assert.ok((await x.state()).usage.length >= 3);
+  const [one, all] = await Promise.all([x.api('GET', `/api/projects/${x.id}/usage`), x.api('GET', '/api/usage')]);
+  const sum = (rows) => rows.reduce((a, r) => a + r.tokens, 0);
+  assert.equal(sum(one.daily), 110 * x.calls.length);
+  assert.equal(sum(all.projects), sum(one.roles));
+});
+
+test('una revisión negativa provoca una corrección y otra revisión', async (t) => {
+  let n = 0;
+  const x = await setup(t, { approve: () => ++n > 1 });
+  const run = await x.plan();
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  const r = await x.reach('ready');
+  assert.equal(r.tasks[0].review.approved, true);
+  assert.equal(x.calls.filter((c) => c.mode === 'write').length, 2);
+});
+
+test('si una IA llega al tope, la tarea pasa a la otra; si llegan las dos, se pausa y se reanuda', async (t) => {
+  const x = await setup(t, { tasks: [T({ needs_review: false })] });
+  const run = await x.plan();
+  await x.api('PUT', '/api/limits', { claude: { short: 80, week: 80 }, codex: { short: 80, week: 5 } });
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  assert.equal((await x.reach('ready')).tasks[0].provider, 'claude');
+  await x.api('POST', `/api/runs/${run.id}/discard`);
+  await x.api('PUT', '/api/limits', { claude: { short: 80, week: 80 }, codex: { short: 80, week: 80 } });
+  const run2 = await x.plan();
+  await x.api('PUT', '/api/limits', { claude: { short: 5, week: 5 }, codex: { short: 5, week: 5 } });
+  await x.api('POST', `/api/runs/${run2.id}/approve`);
+  assert.match((await x.reach('paused')).error, /tope/);
+  await x.api('PUT', '/api/limits', { claude: { short: 80, week: 80 }, codex: { short: 80, week: 80 } });
+  await x.api('POST', `/api/runs/${run2.id}/resume`);
+  await x.reach('ready');
+});
+
+test('el tope corta una tarea a medias y descarta lo incompleto al reanudar', async (t) => {
+  let block = true;
+  const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => {
+    if (!block) return fs.writeFileSync(path.join(o.cwd, 'bueno.txt'), 'x');
+    fs.writeFileSync(path.join(o.cwd, 'a-medias.txt'), 'x');
+    return new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(o.signal.reason)));
+  } });
+  const run = await x.plan();
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  await until(() => x.calls.some((c) => c.mode === 'write'), 'escribiendo');
+  await x.api('PUT', '/api/limits', { claude: { short: 5, week: 5 }, codex: { short: 5, week: 5 } });
+  assert.equal((await x.reach('paused')).tasks[0].status, 'pending');
+  block = false;
+  await x.api('PUT', '/api/limits', { claude: { short: 80, week: 80 }, codex: { short: 80, week: 80 } });
+  await x.api('POST', `/api/runs/${run.id}/resume`);
+  await x.reach('ready');
+  const { stat } = await x.api('GET', `/api/runs/${run.id}/diff`);
+  assert.match(stat, /bueno/);
+  assert.doesNotMatch(stat, /a-medias/);
+});
+
+test('tope de tokens por proyecto', async (t) => {
+  const x = await setup(t, { tasks: [] });
+  const { project } = await x.state();
+  await x.api('PUT', `/api/projects/${x.id}/settings`, { ...project.settings, weeklyTokens: { claude: 50, codex: 50 } });
+  await x.plan(); await x.plan(); await x.plan();
+  assert.match((await x.state()).messages.at(-1).text, /tope semanal de este proyecto/);
+  assert.equal(x.calls.length, 2);
+});
+
+test('un plan nuevo continúa sobre un resultado sin integrar', async (t) => {
+  const x = await setup(t);
+  const a = await x.plan();
+  await x.api('POST', `/api/runs/${a.id}/approve`);
+  await x.reach('ready');
+  const b = await x.plan();
+  await x.api('POST', `/api/runs/${b.id}/approve`);
+  await x.reach('ready');
+  await x.api('POST', `/api/runs/${b.id}/merge`);
+  assert.equal(fs.readdirSync(x.dir).filter((f) => f.endsWith('.txt')).length, 2);
+});
+
+test('integrar no pisa cambios sin guardar ni deja un conflicto a medias', async (t) => {
+  const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => fs.writeFileSync(path.join(o.cwd, 'c.txt'), 'agente\n') });
+  const run = await x.plan();
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  await x.reach('ready');
+  fs.writeFileSync(path.join(x.dir, 'c.txt'), 'persona\n');
+  await git(x.dir, 'add', 'c.txt');
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /cambios sin guardar/);
+  await git(x.dir, 'commit', '-m', 'mio');
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /queda como estaba/);
+  assert.equal(await git(x.dir, 'status', '--porcelain'), '');
+  assert.equal(fs.readFileSync(path.join(x.dir, 'c.txt'), 'utf8').trim(), 'persona');
+});
+
+test('planes no válidos: ciclos, exceso de tareas y modelos inventados', async (t) => {
+  const x = await setup(t);
+  const project = (await x.state()).project;
+  const squad = [{ id: 'codex', blocked: null, models: [{ id: 'cx', isDefault: true, efforts: ['low'] }] }];
+  const norm = (tasks) => x.app.orch.normalizePlan({ title: 'P', summary: '', tasks }, project, squad);
+  assert.throws(() => norm([T({ depends_on: ['t2'] }), T({ key: 't2', depends_on: ['t1'] })]), /circulares/);
+  assert.throws(() => norm(Array.from({ length: 9 }, (_, i) => T({ key: `k${i}` }))), /máximo/);
+  const [r] = norm([T({ provider: 'claude', model: 'inventado', effort: 'ultra' })]).tasks;
+  assert.deepEqual([r.provider, r.model, r.effort], ['codex', 'cx', '']);
+});
+
+test('no acepta carpetas con contenido sin git ni peticiones de otras webs', async (t) => {
+  const x = await setup(t);
+  const d = path.join(x.root, 'otra');
+  fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'a'), '');
+  await assert.rejects(x.api('POST', '/api/projects', { name: 'O', path: d }), /git init/);
+  assert.equal((await fetch(`${x.base}/api/projects`, { headers: { origin: 'http://malo.example' } })).status, 403);
+  assert.equal((await fetch(`${x.base}/api/projects`, { method: 'POST', body: '{}' })).status, 415);
+  const code = await new Promise((r) => http.get({ port: new URL(x.base).port, host: '127.0.0.1', path: '/api/projects', headers: { host: 'malo.example' } }, (q) => { q.resume(); r(q.statusCode); }));
+  assert.equal(code, 403);
+});
+
+const LOCAL = {
+  status: async () => ({ running: true, roles: [{ id: 'embed', ready: true }] }),
+  models: async () => [{ id: 'grande', isDefault: true, efforts: [] }, { id: 'chico', efforts: [] }],
+  // Vector de juguete: cuántas veces sale cada palabra.
+  embed: async (xs) => xs.map((x) => ['reserva', 'factura', 'mapa'].map((w) => x.toLowerCase().split(w).length - 1 + 0.01)),
+};
+
+test('la búsqueda local señala los archivos relacionados', async (t) => {
+  const x = await setup(t, { tasks: [], local: LOCAL });
+  fs.writeFileSync(path.join(x.dir, 'a.js'), '// reserva reserva: guarda la reserva del cliente');
+  fs.writeFileSync(path.join(x.dir, 'b.js'), '// factura factura: calcula la factura del mes');
+  await git(x.dir, 'add', '.');
+  await x.api('POST', `/api/projects/${x.id}/messages`, { text: 'arregla la factura' });
+  await until(async () => !(await x.state()).chatting, 'chat');
+  const p = x.calls[0].prompt;
+  assert.ok(p.indexOf('- b.js:1') > 0 && p.indexOf('- b.js:1') < p.indexOf('- a.js:1'));
+});
+
+test('sin cuota contesta la IA local, sin proponer planes', async (t) => {
+  const x = await setup(t, { local: LOCAL });
+  await x.api('PUT', '/api/limits', { claude: { short: 5, week: 5 }, codex: { short: 5, week: 5 } });
+  assert.equal(await x.plan(), undefined);
+  assert.equal((await x.state()).messages.at(-1).author, 'local');
+});
+
+test('reasignar tareas solo antes de aprobar, y nunca escritura a la IA local', async (t) => {
+  const x = await setup(t, { local: LOCAL });
+  const run = await x.plan();
+  const url = `/api/tasks/${run.tasks[0].id}/assign`;
+  await assert.rejects(x.api('POST', url, { provider: 'local' }), /no puede modificar/);
+  await x.api('POST', url, { provider: 'claude' });
+  assert.equal((await x.state()).runs[0].tasks[0].provider, 'claude');
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  await assert.rejects(x.api('POST', url, { provider: 'codex' }), /estado/);
+  const r = await x.reach('ready');
+  assert.ok(r.tasks[0].finished_at >= r.tasks[0].started_at);
+});
+
+test('fijar, quitar de la lista y recuperar con su historial', async (t) => {
+  const x = await setup(t, { tasks: [] });
+  await x.plan();
+  await x.api('POST', `/api/projects/${x.id}/pin`, { pinned: true });
+  assert.equal((await x.api('GET', '/api/projects'))[0].pinned, true);
+  await x.api('POST', `/api/projects/${x.id}/archive`);
+  assert.equal((await x.api('GET', '/api/projects')).length, 0);
+  assert.ok(fs.existsSync(x.dir));
+  assert.equal((await x.api('POST', '/api/path', { path: x.dir })).state, 'repo');
+  assert.equal((await x.api('POST', '/api/projects', { name: 'P', path: x.dir })).id, x.id);
+  assert.equal((await x.state()).messages.length, 2);
+  assert.equal((await x.api('POST', '/api/path', { path: x.dir })).state, 'added');
+});
+
+test('la IA local solo ve archivos citados dentro del proyecto', (t) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-c-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(d, 'p/src'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'fuera.txt'), 'secreto');
+  fs.writeFileSync(path.join(d, 'p/.env.local'), 'clave');
+  fs.writeFileSync(path.join(d, 'p/src/a.js'), 'hola');
+  assert.deepEqual(citedFiles(path.join(d, 'p'), 'Lee `src/a.js`, ../fuera.txt, .env.local y no-existe.js').map((f) => f.name), ['src/a.js']);
+});
+});

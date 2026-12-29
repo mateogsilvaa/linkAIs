@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>LinkAIs</title>
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<div id="aura" aria-hidden="true">
+  <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="ga" x1="0" y1=".1" x2=".9" y2="1"><stop class="a1"/><stop class="a2" offset=".55"/><stop class="a3" offset="1"/></linearGradient>
+      <linearGradient id="gb" x1="1" y1=".9" x2=".1" y2="0"><stop class="b1"/><stop class="b2" offset=".55"/><stop class="b3" offset="1"/></linearGradient>
+    </defs>
+    <g class="fold fa"><path class="far" d="M-300 1300V250C20 110 300 270 480 480S800 760 1080 660S1430 770 1440 1300Z"/><path class="mid" d="M-300 1300V400C40 270 270 420 430 600S770 890 1030 800S1310 880 1320 1300Z"/><path class="near" d="M-300 1300V590C10 480 190 600 330 750S640 1000 860 930S1090 1010 1100 1300Z"/></g>
+    <g class="fold fb"><path class="far" d="M1900-300V750C1580 890 1300 730 1120 520S800 240 520 340S170 230 160-300Z"/><path class="mid" d="M1900-300V600C1560 730 1330 580 1170 400S830 110 570 200S290 120 280-300Z"/><path class="near" d="M1900-300V410C1590 520 1410 400 1270 250S960 0 740 70S510-10 500-300Z"/></g>
+  </svg>
+</div>
+<header id="nav" class="glass">
+  <a id="brand" href="#" aria-label="LinkAIs, inicio"><img src="icon.svg" alt="" width="36" height="36"><span><b>Link</b>AIs</span></a>
+  <button id="menu" aria-haspopup="true" aria-controls="rail" aria-expanded="false"></button>
+  <div id="tabs" role="tablist" aria-label="Secciones del proyecto"></div>
+  <div id="tools"></div>
+</header>
+<aside id="rail" class="glass" aria-label="Proyectos"><div id="grab" aria-hidden="true"></div><div id="railin"></div></aside>
+<main id="stage" class="glass">
+  <section id="v-chat" class="view" role="tabpanel" aria-label="Conversación"><div id="log" class="scroll"><div id="login" class="inner"></div></div><div id="dock"></div></section>
+  <section id="v-jobs" class="view" role="tabpanel" aria-label="Trabajos" hidden><div class="scroll"><div class="inner"></div></div></section>
+  <section id="v-usage" class="view" role="tabpanel" aria-label="Consumo" hidden><div class="scroll"><div class="inner"></div></div></section>
+  <section id="v-settings" class="view" role="tabpanel" aria-label="Ajustes" hidden><div class="scroll"><div class="inner"></div></div></section>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

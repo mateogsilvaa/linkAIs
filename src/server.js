@@ -1,0 +1,212 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
+import { openDb } from './db.js';
+import { createQuota } from './quota.js';
+import { createOrchestrator } from './orchestrator.js';
+import { prepareRepo, isRepoRoot } from './git.js';
+import { claude } from './providers/claude.js';
+import { codex } from './providers/codex.js';
+import { local } from './providers/local.js';
+import { discover, publicView } from './connections.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const int = (v, min, max, name) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name}: pon un número entre ${min} y ${max}.`);
+  return n;
+};
+const text = (v, max, name) => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new Error(`${name}: falta o es demasiado largo.`);
+  return v.trim();
+};
+
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover } = {}) {
+  const db = openDb(path.join(home, 'aiplatform.db'));
+  const clients = new Set();
+  const emit = (e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); };
+  const quota = createQuota({ db, providers });
+  const orch = createOrchestrator({ db, providers, quota, emit, home, pollMs, connections });
+  const mustProject = (id) => db.project(Number(id)) ?? (() => { throw new Error('Ese proyecto no existe.'); })();
+
+  // Consumo de los últimos 7 días naturales, de un proyecto o de todos.
+  const spending = (id) => {
+    const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 6);
+    const from = `FROM usage u WHERE created_at>=? ${id ? 'AND project_id=?' : ''}`;
+    const args = id ? [since.getTime(), id] : [since.getTime()];
+    const tokens = 'SUM(fresh_tokens+output_tokens) tokens';
+    return {
+      since: since.getTime(),
+      daily: db.all(`SELECT strftime('%Y-%m-%d', created_at/1000, 'unixepoch', 'localtime') day, provider, ${tokens} ${from} GROUP BY day, provider`, ...args),
+      roles: db.all(`SELECT provider, role name, COUNT(*) calls, ${tokens} ${from} GROUP BY provider, role ORDER BY tokens DESC`, ...args),
+      projects: id ? [] : db.all(`SELECT (SELECT name FROM projects p WHERE p.id=u.project_id) name, COUNT(*) calls, ${tokens} ${from} GROUP BY project_id ORDER BY tokens DESC`, ...args),
+    };
+  };
+
+  const routes = {
+    'GET /api/projects': () => db.all('SELECT * FROM projects WHERE archived=0 ORDER BY pinned DESC, id DESC').map((p) => ({
+      id: p.id, name: p.name, path: p.path, pinned: !!p.pinned,
+      progress: db.get("SELECT SUM(t.status='done') done, COUNT(*) total FROM tasks t WHERE run_id=(SELECT id FROM runs WHERE project_id=? AND status IN ('running','paused') ORDER BY id DESC LIMIT 1)", p.id),
+      status: db.get("SELECT status FROM runs WHERE project_id=? AND status IN ('proposed','running','paused','ready') ORDER BY id DESC", p.id)?.status ?? null,
+    })),
+    'POST /api/projects': async (_, b) => {
+      const name = text(b.name, 80, 'Nombre');
+      const raw = text(b.path, 400, 'Carpeta');
+      if (!path.isAbsolute(raw)) throw new Error('Escribe la ruta completa de la carpeta.');
+      const dir = path.resolve(raw);
+      const old = db.get('SELECT * FROM projects WHERE path=? COLLATE NOCASE', dir);
+      if (old && !old.archived) throw new Error('Esa carpeta ya está añadida.');
+      if (old) {
+        // Se había quitado de la lista: vuelve con su historial.
+        await prepareRepo(dir);
+        db.update('projects', old.id, { archived: 0, name });
+        return { id: old.id };
+      }
+      await prepareRepo(dir);
+      return { id: db.insert('projects', { name, path: dir, settings: DEFAULT_PROJECT_SETTINGS, created_at: Date.now() }) };
+    },
+    'GET /api/projects/:id': (id) => {
+      const project = mustProject(id);
+      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id);
+      return {
+        project, ...orch.busy(project.id),
+        messages: db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 200', project.id).reverse(),
+        runs: runs.map((r) => ({ ...r, tasks: db.tasks(r.id) })),
+        spent: db.all('SELECT run_id, provider, SUM(fresh_tokens+output_tokens) tokens FROM usage WHERE project_id=? AND run_id IS NOT NULL GROUP BY run_id, provider', project.id),
+        usage: db.all(`SELECT provider, role, COUNT(*) calls, SUM(fresh_tokens+output_tokens) tokens FROM usage WHERE project_id=? AND created_at>? GROUP BY provider, role ORDER BY tokens DESC`, project.id, Date.now() - 7 * 864e5),
+      };
+    },
+    'POST /api/projects/:id/pin': (id, b) => { db.update('projects', mustProject(id).id, { pinned: !!b.pinned }); emit({ type: 'changed' }); return {}; },
+    'POST /api/projects/:id/archive': (id, b) => {
+      const p = mustProject(id);
+      if (b.archived !== false && (orch.busy(p.id).chatting || db.get("SELECT id FROM runs WHERE project_id=? AND status='running'", p.id))) throw new Error('Está trabajando ahora mismo. Páusalo antes de quitarlo.');
+      db.update('projects', p.id, { archived: b.archived !== false });
+      emit({ type: 'changed' });
+      return {};
+    },
+    'POST /api/projects/:id/improve': async (id, b) => ({ text: await orch.improve(mustProject(id).id, text(b.text, 4000, 'Mensaje')) }),
+    'POST /api/tasks/:id/assign': async (id, b) => {
+      if (!['claude', 'codex', 'local'].includes(b.provider)) throw new Error('Esa IA no existe.');
+      await orch.assign(Number(id), b.provider);
+      return {};
+    },
+    // Ayuda al escribir la ruta de un proyecto: qué hay ahí y qué carpetas siguen.
+    'POST /api/path': async (_, b) => {
+      const raw = String(b.path ?? '').trim();
+      if (!path.isAbsolute(raw) || /^[\\/]{2}/.test(raw)) return { state: 'invalid', dirs: [] };
+      const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
+      const list = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^[.$]/.test(e.name)).map((e) => e.name); } catch { return []; } };
+      const ends = /[\\/]$/.test(raw);
+      const parent = ends ? raw : path.dirname(raw);
+      const start = ends ? '' : path.basename(raw).toLowerCase();
+      const dirs = list(parent).filter((n) => n.toLowerCase().startsWith(start) && n.toLowerCase() !== start).slice(0, 8).map((n) => path.join(parent, n));
+      const dir = path.resolve(raw);
+      const p = db.get('SELECT archived FROM projects WHERE path=? COLLATE NOCASE', dir);
+      const state = p && !p.archived ? 'added' : !isDir(dir) ? (fs.existsSync(dir) ? 'invalid' : 'new') : (await isRepoRoot(dir)) ? 'repo' : fs.readdirSync(dir).length ? 'nogit' : 'new';
+      return { state, dirs };
+    },
+    'GET /api/app': () => ({ app: 'LinkAIs', api: 2 }),
+    'GET /api/projects/:id/connections': async (id) => (await connections(mustProject(id).path)).map(publicView),
+    'GET /api/record': () => db.record(),
+    'POST /api/projects/:id/memory': (id, b) => {
+      if (!db.remember(mustProject(id).id, text(b.text, 300, 'Decisión'), 'user')) throw new Error('Eso ya está apuntado.');
+      emit({ type: 'changed', projectId: Number(id) });
+      return {};
+    },
+    'POST /api/projects/:id/forget': (id, b) => { db.forget(mustProject(id).id, Number(b.id)); emit({ type: 'changed', projectId: Number(id) }); return {}; },
+    'GET /api/local': () => providers.local.status?.() ?? { running: false, roles: [] },
+    'PUT /api/projects/:id/settings': (id, b) => {
+      const p = mustProject(id);
+      if (!['claude', 'codex'].includes(b.coordinator)) throw new Error('Coordinador no válido.');
+      if (typeof b.notes !== 'string' || b.notes.length > 8000) throw new Error('Las notas son demasiado largas.');
+      db.update('projects', p.id, { settings: {
+        coordinator: b.coordinator,
+        coordinatorModel: typeof b.coordinatorModel === 'string' && /^[\w.-]{0,60}$/.test(b.coordinatorModel) ? b.coordinatorModel : '',
+        secondOpinion: !!b.secondOpinion, notes: b.notes,
+        allow: { claude: b.allow?.claude !== false, codex: b.allow?.codex !== false },
+        connections: Array.isArray(b.connections) ? [...new Set(b.connections)].filter((c) => typeof c === 'string' && /^[\w-]{1,60}$/.test(c)).slice(0, 20) : [],
+        web: b.web === true,
+        maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
+        weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
+      } });
+      emit({ type: 'changed', projectId: p.id });
+      return {};
+    },
+    'POST /api/projects/:id/messages': (id, b) => {
+      const p = mustProject(id);
+      if (orch.busy(p.id).chatting) throw new Error('Todavía estoy contestando al mensaje anterior.');
+      void orch.chat(p.id, text(b.text, 20_000, 'Mensaje'));
+      return {};
+    },
+    'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
+    'GET /api/usage': () => spending(),
+    'GET /api/projects/:id/usage': (id) => spending(mustProject(id).id),
+    'GET /api/quota': () => quota.snapshot(),
+    'PUT /api/limits': (_, b) => {
+      const one = (x, n) => ({ short: int(x?.short, 0, 100, n), week: int(x?.week, 0, 100, n) });
+      db.setLimits({ claude: one(b.claude, 'Tope de Claude'), codex: one(b.codex, 'Tope de Codex') });
+      emit({ type: 'changed' });
+      return {};
+    },
+    'GET /api/models': async () => Object.fromEntries(await Promise.all(Object.values(providers).map(async (p) => [p.id, await p.models().catch(() => [])]))),
+    'GET /api/runs/:id/diff': (id) => orch.diff(Number(id)),
+  };
+  for (const a of ['approve', 'reject', 'pause', 'resume', 'merge', 'discard']) {
+    routes[`POST /api/runs/:id/${a}`] = async (id) => { await orch[a](Number(id)); return {}; };
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const reply = (code, body, type = 'application/json; charset=utf-8') => {
+      res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+      res.end(body);
+    };
+    const fail = (code, msg) => reply(code, JSON.stringify({ error: msg }));
+    // Este servidor puede lanzar agentes: ninguna otra web abierta en el navegador debe poder hablarle.
+    const port = server.address()?.port;
+    const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
+    if (!hosts.includes(req.headers.host)) return fail(403, 'Host no permitido');
+    if (req.headers.origin && !hosts.some((h) => req.headers.origin === `http://${h}`)) return fail(403, 'Origen no permitido');
+    if (req.headers['sec-fetch-site'] === 'cross-site' && req.url.startsWith('/api/')) return fail(403, 'Origen no permitido');
+    const url = new URL(req.url, 'http://localhost');
+
+    if (url.pathname === '/api/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.write(': ok\n\n');
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (!url.pathname.startsWith('/api/')) {
+      const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.basename(url.pathname));
+      if (req.method !== 'GET' || !fs.existsSync(file)) return fail(404, 'No existe');
+      return reply(200, fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
+    }
+    try {
+      const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
+      const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
+      if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
+      let body = {};
+      if (req.method !== 'GET') {
+        if (!req.headers['content-type']?.startsWith('application/json')) return fail(415, 'Se esperaba JSON');
+        let raw = '';
+        for await (const c of req) { raw += c; if (raw.length > 200_000) return fail(413, 'Demasiado grande'); }
+        body = JSON.parse(raw || '{}');
+      }
+      reply(200, JSON.stringify(await routes[key](m?.[2], body)));
+    } catch (e) { fail(400, e.message); }
+  });
+  return { server, db, orch, quota };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const { server, orch } = createApp();
+  server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
+  server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
+  const bye = () => { orch.shutdown(); setTimeout(() => process.exit(0), 1500); };
+  process.on('SIGINT', bye);
+  process.on('SIGTERM', bye);
+}
