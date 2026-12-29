@@ -86,9 +86,9 @@ export function openDb(file) {
       return true;
     },
     forget: (projectId, id) => db.prepare('DELETE FROM memory WHERE project_id=? AND id=?').run(projectId, id),
-    /** Cómo le ha ido a cada IA en tareas terminadas: base real para el reparto. */
-    record: (projectId) => all(`SELECT t.provider, t.model, t.kind, COUNT(*) n, SUM(t.needs_review) reviewed,
-        SUM(t.needs_review AND t.fixed=0 AND json_extract(t.review,'$.approved')=1) first, SUM(t.needs_review AND COALESCE(json_extract(t.review,'$.approved'),0)=0) bad,
+    /** Cómo le ha ido a cada IA en tareas terminadas: base real para el reparto. Revisarse a sí misma no cuenta. */
+    record: (projectId) => all(`SELECT t.provider, t.model, t.kind, COUNT(*) n, SUM(t.needs_review AND COALESCE(json_extract(t.review,'$.by'),'')<>t.provider) reviewed,
+        SUM(t.needs_review AND COALESCE(json_extract(t.review,'$.by'),'')<>t.provider AND t.fixed=0 AND json_extract(t.review,'$.approved')=1) first, SUM(t.needs_review AND COALESCE(json_extract(t.review,'$.by'),'')<>t.provider AND COALESCE(json_extract(t.review,'$.approved'),0)=0) bad,
         CAST(AVG(t.finished_at-t.started_at) AS INTEGER) ms,
         CAST(AVG((SELECT COALESCE(SUM(u.fresh_tokens+u.output_tokens),0) FROM usage u WHERE u.task_id=t.id AND u.provider=t.provider AND u.role IN ('hacer','corregir'))) AS INTEGER) tokens
       FROM tasks t JOIN runs r ON r.id=t.run_id WHERE t.status='done' AND t.started_at IS NOT NULL AND (? IS NULL OR r.project_id=?)

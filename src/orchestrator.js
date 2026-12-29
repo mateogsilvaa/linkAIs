@@ -190,13 +190,14 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
 
   async function review(run, task, project, sha, signal) {
     const preferred = other(task.provider);
-    const { id } = await available(preferred, project);
+    const { id, reason } = await available(preferred, project);
     const diff = await G.git(run.worktree, 'diff', sha, 'HEAD');
     const { json } = await call(id, {
       cwd: run.worktree, mode: 'read', schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
       prompt: `${P.reviewPrompt({ task, sha })}\n${clip(diff, 120_000)}`,
     }, { project, run, task, role: 'revisar', signal });
-    return { by: id, ...json };
+    // Sin la otra IA revisa la misma que lo hizo: se guarda para avisar antes de integrar.
+    return { ...json, by: id, ...(id === task.provider ? { self: reason } : {}) };
   }
 
   async function execute(run, task, project, signal) {
@@ -268,7 +269,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       setRun(run, { status: 'ready' });
       const tasks = db.tasks(run.id);
       const open = tasks.filter((t) => t.review && !t.review.approved).length;
-      say(project.id, 'system', `«${run.title}» está terminado.${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
+      const self = tasks.filter((t) => t.review?.by === t.provider).length;
+      say(project.id, 'system', `«${run.title}» está terminado.${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
       say(project.id, 'system', `«${run.title}» está en pausa: ${e.message}`, { run_id: run.id });
@@ -294,8 +296,11 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const project = db.project(projectId);
       const fast = (await providers.local.models()).at(-1);
       if (!fast) throw new Error('La IA local no está en marcha. Abre Ollama y vuelve a intentarlo.');
-      const r = await call('local', { model: fast.id, mode: 'read', prompt: P.improvePrompt({ project, text }) }, { project, role: 'redactar', signal: AbortSignal.timeout(90_000) });
-      return r.text;
+      try {
+        return (await call('local', { model: fast.id, mode: 'read', writeMs: 90_000, prompt: P.improvePrompt({ project, text }) }, { project, role: 'redactar' })).text;
+      } catch (e) {
+        throw e.name === 'TimeoutError' ? new Error('La IA local tarda demasiado: puede que el ordenador esté ocupado. Tu texto no ha cambiado.') : e;
+      }
     },
     /** Cambia quién hace una tarea mientras el plan está sin aprobar. */
     async assign(taskId, provider) {

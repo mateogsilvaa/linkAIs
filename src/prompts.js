@@ -99,7 +99,17 @@ ${issues.map((i) => `- ${i}`).join('\n')}
 
 Corrige los que sean ciertos y comprueba el resultado. Si alguno no lo es, explica por qué. No hagas commit. Termina con un resumen breve en español.`;
 
-export const improvePrompt = ({ project, text }) => `Reescribe esta petición para un equipo de programación, en el mismo idioma y en primera persona. Hazla más clara y concreta: qué se quiere, qué límites tiene y cómo se sabrá que está bien. Conserva todo lo que dice. No inventes requisitos, tecnologías ni archivos: si falta un dato importante, termina con una línea "Por decidir:" y como mucho dos dudas. Máximo 120 palabras. Devuelve solo la petición.
+export const improvePrompt = ({ project, text }) => `Corrige y ordena la petición que sigue para que un equipo de programación la entienda a la primera. Escribe en el mismo idioma y en primera persona.
+- Di solo lo que dice la petición, con frases claras y directas. Si es corta, el resultado también.
+- Conserva todos los datos y condiciones: tecnologías, nombres, cifras, quién puede usarlo y qué no se debe tocar.
+- No añadas requisitos, criterios, límites, tecnologías, pantallas ni pasos que no estén en ella, aunque parezcan lógicos.
+- Lo que falte y cambie el resultado va al final, como pregunta, en una línea que empiece por "Por decidir:". Como mucho dos preguntas.
+Devuelve solo la petición, sin comentarios.
+
+Ejemplo
+Petición: que se pueda descargar la lista en excel y q no tarde, el servidor es php
+Resultado: Quiero poder descargar la lista en Excel, y que la descarga sea rápida. El servidor es PHP.
+Por decidir: ¿la lista completa o solo lo que esté filtrado?
 
 Proyecto: ${project.name}
 ${project.settings.notes ? `Notas: ${project.settings.notes.slice(0, 1500)}\n` : ''}

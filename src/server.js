@@ -118,6 +118,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'POST /api/projects/:id/forget': (id, b) => { db.forget(mustProject(id).id, Number(b.id)); emit({ type: 'changed', projectId: Number(id) }); return {}; },
     'GET /api/local': () => providers.local.status?.() ?? { running: false, roles: [] },
+    'POST /api/local/warm': () => { providers.local.warm?.(); return {}; },
     'PUT /api/projects/:id/settings': (id, b) => {
       const p = mustProject(id);
       if (!['claude', 'codex'].includes(b.coordinator)) throw new Error('Coordinador no válido.');

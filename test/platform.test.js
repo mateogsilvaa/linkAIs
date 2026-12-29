@@ -30,6 +30,38 @@ test('plan, aprobación, revisión cruzada e integración', async (t) => {
   assert.equal(sum(all.projects), sum(one.roles));
 });
 
+test('sin la otra IA la autorrevisión queda marcada y no cuenta como acierto', async (t) => {
+  const x = await setup(t);
+  const run = await x.plan();
+  await x.api('PUT', '/api/limits', { claude: { short: 5, week: 5 }, codex: { short: 80, week: 80 } });
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  const r = await x.reach('ready');
+  assert.equal(r.tasks[0].provider, 'codex');
+  assert.equal(r.tasks[0].review.by, 'codex');
+  assert.match(r.tasks[0].review.self, /Claude ha llegado a tu tope/);
+  assert.match((await x.state()).messages.at(-1).text, /Sin revisión cruzada en una tarea/);
+  const [rec] = await x.api('GET', '/api/record');
+  assert.deepEqual([rec.n, rec.reviewed, rec.first, rec.bad], [1, 0, 0, 0]);
+});
+
+test('la carga de la IA local no cuenta en el límite de «Mejorar»', async (t) => {
+  const { createServer } = await import('node:http');
+  let load = 300, write = 0;
+  const ollama = createServer(async (q, r) => {
+    for await (const _ of q);
+    await new Promise((ok) => setTimeout(ok, q.url === '/api/generate' ? load : write));
+    r.end(JSON.stringify(q.url === '/api/chat' ? { model: 'm', message: { content: 'mejor' } } : {}));
+  });
+  await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
+  t.after(() => { ollama.closeAllConnections(); ollama.close(); });
+  process.env.AIP_OLLAMA = `http://127.0.0.1:${ollama.address().port}`;
+  const { local } = await import('../src/providers/local.js?limite');
+  delete process.env.AIP_OLLAMA;
+  assert.equal((await local.run({ prompt: 'x', model: 'm', writeMs: 150 })).text, 'mejor');
+  load = 0; write = 400;
+  await assert.rejects(local.run({ prompt: 'x', model: 'm', writeMs: 150 }), { name: 'TimeoutError' });
+});
+
 test('una revisión negativa provoca una corrección y otra revisión', async (t) => {
   let n = 0;
   const x = await setup(t, { approve: () => ++n > 1 });

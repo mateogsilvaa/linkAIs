@@ -16,7 +16,7 @@ Requisitos: Node 24 o superior, git, Codex con la sesión iniciada y Claude con 
 2. Una IA (Claude por defecto) lee el proyecto y propone tareas. Para cada una decide IA, modelo, esfuerzo y si usa subagentes. Si hay varias tareas, la otra IA da una segunda opinión.
 3. Nada se modifica hasta que apruebas el plan.
 4. Trabajan en una rama y una copia aparte, en `~/.aiplatform/worktrees`. Las tareas de lectura van en paralelo y las que escriben, de una en una.
-5. La otra IA revisa cada cambio. Si ve problemas, el autor los corrige una vez y se vuelve a revisar.
+5. La otra IA revisa cada cambio. Si ve problemas, el autor los corrige una vez y se vuelve a revisar. Si la otra IA no está disponible, revisa la misma que lo hizo y el panel te avisa de que no hay revisión cruzada.
 6. Ves los cambios y decides: integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
 
 ## Cómo decide el reparto

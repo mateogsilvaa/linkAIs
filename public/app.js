@@ -148,6 +148,12 @@ async function archive(p) {
 /* Trabajos */
 const ICON = { pending: 'more', running: 'play', done: 'check', failed: 'bang' };
 const STATE = { pending: 'Pendiente', running: 'En curso', done: 'Hecha', failed: 'Con error' };
+/** La otra IA no estaba disponible y revisó la misma que hizo el cambio. */
+const selfReviewed = (t) => !!t.review?.by && t.review.by === t.provider;
+function selfNote(r) {
+  const n = r.tasks.filter(selfReviewed).length;
+  return n > 0 && ['ready', 'paused', 'running'].includes(r.status) && h('p', { class: 'self-note', key: 'self', role: 'note' }, icon('bang'), h('span', {}, h('b', {}, 'Sin revisión cruzada. '), `${n === 1 ? 'Una tarea la ha revisado' : `${n} tareas las ha revisado`} la misma IA que la${n === 1 ? '' : 's'} hizo. Mira bien los cambios antes de integrar.`));
+}
 async function reassign(r, t, provider) { await api('POST', `/api/tasks/${t.id}/assign`, { provider }); await loadState(); }
 function taskCard(r, t) {
   const key = `t${t.id}`, open = S.open.has(key);
@@ -166,11 +172,11 @@ function taskCard(r, t) {
         t.status === 'running' && h('div', { class: 'act' }, h('span', { 'data-act': t.id }, activity[t.id] ?? 'Empezando…'), t.started_at && h('time-run', { since: t.started_at })),
         t.connections?.length > 0 && h('div', { class: 'uses' }, t.connections.map((c) => h('span', { title: 'Podrá usar esta conexión, también para hacer cambios' }, icon('link'), c))),
         t.error && h('p', { class: 'bad' }, t.error),
-        t.review && h('p', { class: `verdict ${t.review.approved ? 'ok' : 'bad'}` }, icon(t.review.approved ? 'check' : 'bang'), t.review.incomplete ? 'Revisión sin terminar' : t.review.approved ? `Visto bueno de ${NAMES[t.review.by]}` : `${NAMES[t.review.by]} ve problemas`),
+        t.review && h('p', { class: `verdict ${!t.review.approved ? 'bad' : selfReviewed(t) ? 'warn' : 'ok'}` }, icon(t.review.approved && !selfReviewed(t) ? 'check' : 'bang'), t.review.incomplete ? 'Revisión sin terminar' : selfReviewed(t) ? `Autorrevisión: ${NAMES[t.review.by]} ${t.review.approved ? 'aprueba su propio trabajo' : 've problemas en su propio trabajo'}` : t.review.approved ? `Visto bueno de ${NAMES[t.review.by]}` : `${NAMES[t.review.by]} ve problemas`),
         expander(key, [
           t.reason && h('p', { class: 'why' }, t.reason), h('h4', {}, 'Encargo'), md(t.instructions),
           t.result && [h('h4', {}, 'Resultado'), md(t.result)],
-          t.review && [h('h4', {}, 'Revisión'), md([t.review.incomplete, t.review.summary, ...(t.review.issues ?? []).map((i) => `- ${i}`)].filter(Boolean).join('\n'))],
+          t.review && [h('h4', {}, selfReviewed(t) ? 'Autorrevisión' : 'Revisión'), md([t.review.incomplete, t.review.self && `${t.review.self}. Por eso no la ha revisado la otra IA.`, t.review.summary, ...(t.review.issues ?? []).map((i) => `- ${i}`)].filter(Boolean).join('\n'))],
           t.finished_at && t.started_at && h('p', { class: 'mute' }, 'Tardó ', h('time-run', { since: t.started_at, until: t.finished_at })),
         ]),
         editable && h('button', { class: 'text-btn', 'data-noswipe': true, onclick: attempt(() => reassign(r, t, alt)) }, icon('swap'), `Pasar a ${NAMES[alt]}`))));
@@ -194,6 +200,7 @@ function runBody(r) {
   return [
     h('ol', { class: `lanes ${both ? '' : 'solo'}`, key: 'lanes' }, r.tasks.map((t) => taskCard(r, t))),
     r.error && r.status === 'paused' && !r.tasks.some((t) => t.error === r.error) && h('p', { class: 'bad note', key: 'err' }, r.error),
+    selfNote(r),
     actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
   ];
 }
@@ -247,7 +254,14 @@ function buildDock() {
     h('button', { id: 'send', class: 'round solid' }, icon('send'))),
   h('p', { id: 'hold-help', class: 'sr' }, 'Mantén pulsado para confirmar.'));
 }
-function draft() { if (S.id) { const d = store.get('drafts', {}); d[S.id] = $('msg').value; store.set('drafts', d); } renderDock(); }
+function draft() { if (S.id) { const d = store.get('drafts', {}); d[S.id] = $('msg').value; store.set('drafts', d); } warm(); renderDock(); }
+/** Carga la IA local mientras escribes, para que «Mejorar» no tenga que esperar. */
+let warmed = 0;
+function warm() {
+  if ($('msg').value.trim().length < 8 || S.data?.chatting || Date.now() - warmed < 240_000 || !S.local?.roles.find((r) => r.id === 'fast')?.ready) return;
+  warmed = Date.now();
+  api('POST', '/api/local/warm').catch(() => {});
+}
 function renderDock() {
   const n = $('msg').value.trim().length, busy = !!S.data?.chatting;
   $('dock').hidden = !S.id;
@@ -269,12 +283,13 @@ async function improve() {
   if (S.before) { el.value = S.before; S.before = null; return draft(); }
   const old = el.value, id = S.id;
   S.improving = true; renderDock();
+  const slow = setTimeout(() => toast('La IA local se está cargando. Solo tarda la primera vez.'), 4000);
   try {
     const { text } = await api('POST', `/api/projects/${id}/improve`, { text: old });
     if (S.id !== id || el.value !== old) return;
     el.value = text; draft(); S.before = old;
     el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 500, easing: SOFT });
-  } catch (e) { toast(e.message, { bad: true }); } finally { S.improving = false; renderDock(); }
+  } catch (e) { toast(e.message, { bad: true }); } finally { clearTimeout(slow); S.improving = false; renderDock(); }
 }
 const shake = (el) => { el.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, { duration: reduced() ? 0 : 380 }); };
 async function send() {
@@ -536,6 +551,7 @@ async function diffDialog(r) {
     h('div', { class: `expand ${open.has(f.name) ? 'open' : ''}`, inert: !open.has(f.name) }, h('div', {}, h('pre', { tabindex: 0, 'data-static': true }, f.body.length ? f.body.map((l) => h('span', { class: { '+': 'add-l', '-': 'del-l', '@': 'at' }[l[0]] ?? '' }, l || ' ')) : h('span', { class: 'at' }, 'Sin texto que mostrar')))))));
   draw();
   $('dlg').replaceChildren(h('h2', {}, r.title), h('p', { class: 'mute' }, files.length ? `${files.length} ${files.length === 1 ? 'archivo' : 'archivos'} en ${r.worktree}` : ''),
+    selfNote(r) || '',
     files.length ? cont : empty('Todavía no hay cambios', 'Cuando una tarea termine de escribir, verás aquí cada archivo.'),
     h('div', { class: 'btns' }, r.status === 'ready' && files.length > 0 && holdBtn('Integrar', 'merge', async () => { await api('POST', `/api/runs/${r.id}/merge`); closeDialog(); setTimeout(() => particles(innerWidth / 2, innerHeight / 2, Object.values(COLORS), 110), 200); await loadState(); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), cancel('Cerrar')));
 }

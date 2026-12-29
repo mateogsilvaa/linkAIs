@@ -19,8 +19,8 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 | IAs locales | Funcionan, pero son lentas (ver Limitaciones) |
 | App de Windows | Funciona: abre, enseña el panel y cierra el motor al salir |
 | Vista móvil | Diseñada y probada con pantalla simulada. No se puede abrir desde un teléfono |
-| Pruebas automáticas | 19 de 19, en unos 30 segundos |
-| Git | El proyecto todavía no es un repositorio: no hay historial ni copia de seguridad |
+| Pruebas automáticas | 21 de 21, en unos 20 segundos |
+| Git | Repositorio privado en GitHub, rama `main` |
 
 ## Cómo se hace un trabajo
 
@@ -30,7 +30,7 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 4. **Comprobación.** La plataforma valida el plan: máximo de tareas, dependencias circulares, modelos que no existen y conexiones no activadas.
 5. **Tu aprobación.** Antes de aprobar puedes pasar una tarea a otra IA.
 6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea.
-7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo.
+7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
 8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
@@ -44,7 +44,7 @@ Si la plataforma se cierra a medias, el trabajo queda en pausa. Al reanudar se r
 | Claude (`opus`, `sonnet`, `haiku`) | Planificar, decisiones delicadas, interfaz y revisión | Sí, en la copia de trabajo |
 | Codex (los modelos que ofrezca tu cuenta) | La mayor parte de la programación | Sí, dentro de su sandbox |
 | `qwen3.5:9b` | Tareas de lectura, y contestar cuando no hay cuota | No |
-| `qwen3.5:4b` | Mejorar el texto de tus peticiones | No |
+| `qwen3.5:4b` | Mejorar el texto de tus peticiones. Se carga mientras escribes | No |
 | `qwen3-embedding:0.6b` | Buscar archivos relacionados | No |
 
 El coordinador decide con estas reglas y con los resultados reales de todos tus proyectos: aprobaciones a la primera, tiempo y tokens de cada IA.
@@ -115,9 +115,9 @@ En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el r
 
 ## Limitaciones conocidas
 
-1. **«Mejorar petición» puede fallar la primera vez.** La app espera 90 segundos y, en la prueba, el modelo tardó 123 al tener que cargarse. Al repetirlo debería ir más rápido, porque la carga continúa. Pendiente de corregir.
-2. **Contestar con la IA local es lento:** 41 segundos en la prueba. La búsqueda tarda unos 29 segundos la primera vez y 0,5 después.
-3. **Sin una de las dos IAs no hay revisión cruzada.** Si solo queda una disponible, revisa su propio trabajo. Pasó en la prueba real.
+1. **Las IAs locales dependen de lo libre que esté el PC.** «Mejorar petición» tardó 14 segundos en frío, 4 precalentando y menos de 2 con el modelo cargado; con el PC compilando llegó a 123. Contestar tardó 41 segundos en esas mismas condiciones.
+2. **«Mejorar petición» lo hace un modelo pequeño.** Conviene leer el resultado antes de enviarlo; el mismo botón devuelve tu texto.
+3. **Sin una de las dos IAs no hay revisión cruzada.** Revisa la misma que hizo el cambio. El panel lo marca como autorrevisión en la tarea, antes de integrar y en la ventana de cambios, y no cuenta como acierto en los resultados.
 4. **En cambios muy grandes,** quien revisa recibe solo los primeros 120.000 caracteres, aunque puede leer los archivos.
 5. **Solo se usa en este PC.** Abrirlo desde el móvil exigiría añadir acceso por red con autenticación.
 6. **`LinkAIs.exe` no se puede repartir suelto:** necesita estar en esta carpeta, y tener Node, git, Codex y las sesiones iniciadas.
