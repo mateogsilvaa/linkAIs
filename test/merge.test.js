@@ -11,6 +11,11 @@ import { T, until, setup } from './setup.js';
 
 const win = process.platform === 'win32';
 const shut = (f) => execFileSync('icacls', [f, '/inheritance:r', '/grant:r', '*S-1-5-18:F'], { stdio: 'ignore' });
+/** Como administrador, que es como prueba GitHub, Windows puede leerlo todo y no hay nada que bloquear. */
+const seesAll = (f) => {
+  try { fs.closeSync(fs.openSync(f, 'r')); } catch { return false; }
+  try { execFileSync('fltmc', { stdio: 'ignore' }); return true; } catch { return false; }
+};
 /** Un proyecto sin git, con un trabajo terminado que escribe en datos/a.json. */
 async function apart(t, body = 'IA\n') {
   const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => { fs.mkdirSync(path.join(o.cwd, 'datos'), { recursive: true }); fs.writeFileSync(path.join(o.cwd, 'datos', 'a.json'), body); } });
@@ -26,6 +31,7 @@ describe('integrar', { concurrency: 4 }, () => {
 test('un archivo que Windows no deja leer se explica, se arregla y se integra', { skip: !win }, async (t) => {
   const p = await apart(t);
   fs.writeFileSync(p.file, 'IA\n'); shut(p.file);
+  if (seesAll(p.file)) return t.skip('como administrador no se puede bloquear un archivo');
   const run = await p.finish();
   await assert.rejects(p.x.api('POST', `/api/runs/${run}/merge`), /Windows no deja leer ni cambiar «datos.a\.json»/);
   const s = await p.last();
