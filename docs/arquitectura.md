@@ -1,26 +1,12 @@
-# LinkAIs: cómo es el proyecto ahora
+# Cómo está hecho LinkAIs
 
-Estado a 30 de diciembre de 2026, versión 0.1.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](README.md).
+Versión 0.1.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 
-Una aplicación personal para Windows que coordina Claude (plan Pro) y Codex (plan Business) en proyectos de software grandes. Usa las suscripciones, no claves de API. Tú escribes en el chat de cada proyecto, las IAs proponen un plan y se reparten el trabajo, y tú apruebas dos veces: el plan antes de empezar y el resultado antes de integrarlo.
+Una aplicación personal para Windows que coordina Claude y Codex en proyectos de software grandes. Usa las suscripciones, no claves de API. Tú escribes en el chat de cada proyecto, las IAs proponen un plan y se reparten el trabajo, y tú apruebas dos veces: el plan antes de empezar y el resultado antes de integrarlo.
 
 Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y a Codex, y lo que hagan las conexiones o la búsqueda en internet si las activas.
-
-## Situación actual
-
-| Parte | Estado |
-|---|---|
-| Chat, planes, ejecución, revisión e integración | Funciona, probado con las IAs reales |
-| Topes de uso por plan y por proyecto | Funciona. En la prueba real evitó usar Codex, que estaba al 97 % semanal |
-| Conexiones MCP y búsqueda en internet | Funciona en las dos IAs, probado con un servidor de prueba. Tus servidores reales no se han probado |
-| Memoria, privacidad y reparto según resultados | Funciona |
-| IAs locales | Funcionan, pero son lentas (ver Limitaciones) |
-| App de Windows | Funciona: abre, enseña el panel y cierra el motor al salir |
-| Vista móvil | Diseñada y probada con pantalla simulada. No se puede abrir desde un teléfono |
-| Pruebas automáticas | 21 de 21, en unos 20 segundos |
-| Git | Repositorio privado en GitHub, rama `main` |
 
 ## Cómo se hace un trabajo
 
@@ -32,6 +18,8 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea.
 7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
 8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
+
+En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~/.aiplatform/local`). Antes de cada trabajo y de cada integración se guardan ahí los cambios que hayas hecho a mano.
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
@@ -98,10 +86,11 @@ Motor en Node (src/server.js)  ──  SQLite (~/.aiplatform/aiplatform.db)
 | `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `dom.js`, `icons.js`, `style.css` |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |
+| `web/` | Página de presentación, sin dependencias |
 
 ### Datos
 
-En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el registro de la app (`app.log`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda) y `kv` (topes).
+En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda) y `kv` (topes).
 
 ## Seguridad y privacidad
 
@@ -123,6 +112,7 @@ En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el r
 6. **`LinkAIs.exe` no se puede repartir suelto:** necesita estar en esta carpeta, y tener Node, git, Codex y las sesiones iniciadas.
 7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. La versión de Claude está fijada; la de Codex es la instalada (0.180.0 al probarlo).
 8. **Sin probar:** los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
+9. **Carpetas enormes sin git:** solo se copian el texto y los binarios más pequeños, hasta unos 400 MB. Prepararla la primera vez puede tardar cerca de un minuto.
 
 ## Comandos
 

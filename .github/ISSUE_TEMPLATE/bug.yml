@@ -1,0 +1,13 @@
+name: Bug / Error
+description: Something does not work / Algo no funciona
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happens / Qué pasa, description: "Steps and the exact message. / Pasos y mensaje exacto." }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What you expected / Qué esperabas }
+  - type: input
+    attributes: { label: Versions / Versiones, placeholder: "Windows 11, Node 24, codex 0.180.0" }
+  - type: textarea
+    attributes: { label: Log / Registro, description: "~/.aiplatform/app.log. Remove keys and private paths. / Quita claves y rutas privadas.", render: text }

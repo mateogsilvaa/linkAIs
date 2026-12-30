@@ -1,72 +1,63 @@
-# LinkAIs
+<p align="center"><img src="public/icon.svg" width="88" alt=""></p>
+<h1 align="center">LinkAIs</h1>
+<p align="center">Claude and Codex on the same team. You approve the plan and the result.</p>
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-Panel local para llevar proyectos grandes con Claude y Codex a la vez, usando tus suscripciones.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/img/equipo-oscuro.webp">
+  <img src="web/img/equipo-claro.webp" alt="A job in progress with five tasks split between Claude and Codex">
+</picture>
 
-## Abrir
+LinkAIs is a Windows app that splits big projects between Claude and Codex, using the subscriptions you already have. One writes, the other reviews, and your folder does not change until you say so.
 
-Doble clic en `LinkAIs.exe`. Es una ventana propia escrita en Rust que arranca el motor y lo cierra al salir. Si las IAs están trabajando, pregunta antes de cerrarse; lo que estaba en marcha queda en pausa y se puede reanudar.
+The interface is in Spanish for now.
 
-También funciona en el navegador, con `Abrir plataforma.cmd` o `npm start` y http://localhost:4317.
+## What it does
 
-Requisitos: Node 24 o superior, git, Codex con la sesión iniciada y Claude con la sesión iniciada (`npm run claude:login` si caduca).
+- **Plans with you.** You ask in the chat. One AI reads the project and proposes tasks, each with an AI, a model and a reason. The other gives a second opinion. Nothing starts until you approve.
+- **Works in a separate copy.** You see every change, then merge it, discard it or ask for more.
+- **Cross-reviews.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs says clearly that there was no cross-review.
+- **Respects your quota.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
+- **Works with any folder.** Git repositories and plain local folders. In plain folders it creates nothing.
+- **Remembers.** Your decisions reach both AIs in every task, and real results guide the next split.
+- **Connects your MCP servers.** They are off by default, and a task only gets the ones named in the plan you approve.
+- **Uses local AIs.** With [Ollama](https://ollama.com) they search your code, tidy up your requests and answer when you run out of quota.
 
-## Cómo trabaja
+| See your quota as remaining or used | Approve the plan |
+|---|---|
+| ![Quota screen](web/img/consumo-claro.webp) | ![A plan waiting for approval](web/img/plan-claro.webp) |
 
-1. Escribes lo que quieres en el chat del proyecto.
-2. Una IA (Claude por defecto) lee el proyecto y propone tareas. Para cada una decide IA, modelo, esfuerzo y si usa subagentes. Si hay varias tareas, la otra IA da una segunda opinión.
-3. Nada se modifica hasta que apruebas el plan.
-4. Trabajan en una rama y una copia aparte, en `~/.aiplatform/worktrees`. Las tareas de lectura van en paralelo y las que escriben, de una en una.
-5. La otra IA revisa cada cambio. Si ve problemas, el autor los corrige una vez y se vuelve a revisar. Si la otra IA no está disponible, revisa la misma que lo hizo y el panel te avisa de que no hay revisión cruzada.
-6. Ves los cambios y decides: integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
+## Install
 
-## Cómo decide el reparto
+You need Windows 10 or 11, [Node](https://nodejs.org) 24 or later, git, and to be signed in to [Codex CLI](https://github.com/openai/codex) and Claude (`npm run claude:login`).
 
-- **Resultados reales.** De cada tarea terminada se guarda si la otra IA la aprobó a la primera, cuánto tardó y cuántos tokens gastó. Quien coordina lo ve al planificar, y tú en Trabajos.
-- **Memoria del proyecto.** Las decisiones que tomas en la conversación se apuntan y las reciben las dos IAs en cada tarea. Se ven, se añaden y se borran en Ajustes.
-- **Tú mandas.** Puedes pasar una tarea a la otra IA antes de aprobar el plan.
+```powershell
+git clone https://github.com/mateogsilvaa/linkAIs.git
+cd linkAIs
+npm install
+npm start
+```
 
-## Conexiones
+Open http://localhost:4317.
 
-En Ajustes aparecen los servidores MCP que ya tienes en Claude (`~/.claude.json`), en Codex (`codex mcp list`) y en el `.mcp.json` del proyecto. Todos empiezan apagados. Al activar uno:
+For the app with its own window, install [Rust](https://rustup.rs) and run `npm run app:build`. Without Visual Studio you also need `rustup target add x86_64-pc-windows-gnullvm` and `winget install MartinStorsjo.LLVM-MinGW.UCRT`. This leaves `LinkAIs.exe` in the project folder, where it has to stay.
 
-- lo pueden usar las dos IAs, aunque solo estuviera en una;
-- cada tarea del plan dice qué conexiones usa, y ninguna IA las recibe hasta que apruebas. Quien planifica y quien revisa no las tienen;
-- pueden cambiar datos fuera del proyecto, y eso no se deshace al descartar un trabajo.
+## Before you try it
 
-La plataforma solo guarda los nombres. Las claves siguen en los archivos de cada programa y no llegan al panel. La búsqueda en internet se activa aparte.
+- It is for personal use with your own subscriptions. It runs the official Claude and Codex programs with your session.
+- Your code is sent to Anthropic and OpenAI when their AIs work on it. You choose which ones can see each project.
+- **On Windows, Claude has no sandbox.** It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use it with projects you trust.
+- Whatever a connection changes outside the project is not undone when you discard a job.
+- The server only listens on your computer and rejects requests from other websites.
 
-## Topes
+## Development
 
-- **Por plan** (pestaña Consumo, arrastrando la marca): porcentaje de uso total a partir del cual no se usa esa IA. Se lee de tu cuenta, así que cuenta también lo que gastas fuera. Se vuelve a mirar cada 45 s y corta la tarea en marcha.
-- **Por proyecto** (pestaña Ajustes): tokens por IA en los últimos 7 días, sin contar caché. Se comprueba antes de cada llamada, así que la que esté en marcha puede pasarse.
+```powershell
+npm test
+```
 
-Si una IA llega a su tope, sus tareas pasan a la otra. Si llegan las dos, el trabajo se pausa y lo reanudas cuando quieras.
+The tests use simulated AIs and spend no quota. The engine is plain Node with SQLite, the interface is plain JavaScript with no build step, and the window is Rust. [docs/arquitectura.md](docs/arquitectura.md) explains how it all fits together (in Spanish), and [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help.
 
-## Seguridad
+## Licence
 
-- El servidor solo escucha en este ordenador y rechaza peticiones de otras webs.
-- Codex escribe dentro de su sandbox. Claude no tiene sandbox en Windows: solo puede editar en la copia de trabajo y ejecutar una lista corta de comandos (`src/providers/claude.js`), además de los que Claude Code considera de solo lectura. Ojo: `npm run` y las pruebas ejecutan código del proyecto sin aislar.
-- En cada proyecto eliges qué IAs pueden recibir sus archivos y mensajes (Ajustes, Privacidad).
-- No se cargan servidores MCP que no hayas activado ni se usan claves de API del entorno.
-- Se usan los programas oficiales de Claude y Codex con tu sesión, no se automatiza ninguna web.
-- Es para uso personal: no compartas el panel ni tus sesiones con otras personas.
-
-## IAs locales
-
-Funcionan con [Ollama](https://ollama.com) en tu ordenador: no gastan cuota ni envían nada fuera. Si está abierto, se conectan solas.
-
-| Papel | Modelo | Para qué |
-|---|---|---|
-| Analizar | `qwen3.5:9b` | Tareas de lectura y respuestas cuando Claude y Codex están en su tope |
-| Redactar | `qwen3.5:4b` | Mejorar lo que escribes antes de enviarlo |
-| Buscar | `qwen3-embedding:0.6b` | Encontrar los archivos relacionados con tu petición |
-
-No modifican archivos. Si falta un modelo, `ollama pull <modelo>`. Para usar otros: `AIP_LOCAL_DEEP`, `AIP_LOCAL_FAST` y `AIP_LOCAL_EMBED`.
-
-## Desarrollo
-
-`npm run app:build` compila la ventana (`app/`) y deja `LinkAIs.exe` en esta carpeta, de donde no se debe mover: para tenerlo en el escritorio, crea un acceso directo. Hace falta Rust y, sin Visual Studio, `rustup target add x86_64-pc-windows-gnullvm` y LLVM-MinGW (`winget install MartinStorsjo.LLVM-MinGW.UCRT`).
-
-`npm test` usa IAs simuladas y no gasta cuota. `AIP_HOME` y `AIP_PORT` cambian la carpeta de datos y el puerto.
-
-La tipografía del panel es Archivo (licencia OFL, en `public/archivo-LICENSE.txt`).
+[MIT](LICENSE). The Archivo typeface uses the [OFL](public/archivo-LICENSE.txt). LinkAIs is not affiliated with Anthropic or OpenAI.
