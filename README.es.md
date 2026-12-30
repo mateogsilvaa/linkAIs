@@ -1,106 +1,142 @@
-<p align="center"><img src="public/icon.svg" width="88" alt=""></p>
-<h1 align="center">LinkAIs</h1>
-<p align="center">Claude y Codex en el mismo equipo. Tú apruebas el plan y el resultado.</p>
-<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+<div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="web/img/equipo-oscuro.webp">
-  <img src="web/img/equipo-claro.webp" alt="Un trabajo en marcha con cinco tareas repartidas entre Claude y Codex">
-</picture>
+<img src="public/icon.svg" width="96" alt="Logo de LinkAIs">
 
-LinkAIs es una app de Windows que reparte proyectos grandes entre Claude y Codex con las suscripciones que ya tienes. Una escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices.
+# LinkAIs
+
+**Claude y Codex, en el mismo equipo.**<br>
+Una IA escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices.
+
+[![Pruebas](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml/badge.svg)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-2bb673)](LICENSE)
+![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4d7cff)
+![Node 24+](https://img.shields.io/badge/Node-24%2B-ec5a34)
+
+[Instalar](#instalar) · [¿Es seguro?](#es-seguro) · [Cómo funciona](#cómo-funciona) · [English](README.md)
+
+<img src="web/img/demo.webp" width="860" alt="Se pide una mejora, se aprueba el plan, Claude y Codex trabajan y se integra el resultado">
+
+<sub>La app real con IAs simuladas, para que la espera sea más corta.</sub>
+
+</div>
+
+## Por qué
+
+Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se queda sin cuota en un momento distinto y ninguna revisa lo que hace la otra. LinkAIs las pone a trabajar juntas con las suscripciones que ya tienes, sin claves de API.
+
+## Lo mejor
+
+- 🧭 **Tú apruebas el plan.** Cada tarea dice qué IA la hace, con qué modelo y por qué. Desliza una para pasarla a la otra.
+- 🔍 **Se revisan entre ellas.** Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
+- 🧪 **Trabajan en una copia.** Ves cada línea que cambia, y la integras, la descartas o pides más.
+- 🔋 **La cuota te dura.** Lee el uso real de los dos planes y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
+- 📱 **Síguelo desde el móvil.** Tu ordenador es el servidor. Lo que escribas con él apagado se envía cuando vuelve.
+- 📁 **Vale cualquier carpeta.** Repositorios de git y carpetas normales, también con archivos pesados.
+- 🧠 **Aprende.** Recuerda lo que decides y qué IA acierta en cada tipo de tarea.
+- 💻 **IAs locales, si quieres.** Con [Ollama](https://ollama.com) buscan en tu código, ordenan lo que pides y contestan cuando te quedas sin cuota.
+
+<table>
+<tr>
+<td width="50%"><img src="web/img/plan-claro.webp" alt="Un plan que espera el visto bueno"><br><b>Aprueba el plan</b></td>
+<td width="50%"><img src="web/img/cambios-claro.webp" alt="Las líneas cambiadas de un trabajo terminado"><br><b>Mira cada cambio</b></td>
+</tr>
+<tr>
+<td><img src="web/img/consumo-claro.webp" alt="Cuota que queda en Claude y Codex"><br><b>Mira cuánto te queda de cada plan</b></td>
+<td><img src="web/img/equipo-oscuro.webp" alt="Cinco tareas repartidas entre Claude y Codex, en modo oscuro"><br><b>Sigue el trabajo, en claro o en oscuro</b></td>
+</tr>
+</table>
 
 ## Instalar
+
+Necesitas Windows 10 u 11, [Node 24 o superior](https://nodejs.org), [git](https://git-scm.com) y [Codex CLI](https://github.com/openai/codex) con tu sesión iniciada.
 
 ```powershell
 git clone https://github.com/mateogsilvaa/linkAIs.git
 cd linkAIs
 npm install
+npm run claude:login
 npm start
 ```
 
-Abre http://localhost:4317. Para tener la app con ventana propia, mira [Desarrollo](#desarrollo).
+Abre **http://localhost:4317**. Un tutorial corto te enseña el resto.
 
-## Abrir
+<details>
+<summary><b>Usarla como app de Windows, con su propia ventana</b></summary>
+<br>
 
-Doble clic en `LinkAIs.exe`. Es una ventana propia escrita en Rust que arranca el motor y lo cierra al salir. Si las IAs están trabajando, pregunta antes de cerrarse; lo que estaba en marcha queda en pausa y se puede reanudar.
+Instala [Rust](https://rustup.rs) y ejecuta:
 
-También funciona en el navegador, con `Abrir plataforma.cmd` o `npm start` y http://localhost:4317.
+```powershell
+npm run app:build
+```
 
-Requisitos: Node 24 o superior, git, Codex con la sesión iniciada y Claude con la sesión iniciada (`npm run claude:login` si caduca).
+Deja `LinkAIs.exe` en la carpeta del proyecto, y ahí tiene que quedarse. Sin Visual Studio también necesitas estos dos, una sola vez:
 
-## Cómo trabaja
+```powershell
+rustup target add x86_64-pc-windows-gnullvm
+winget install MartinStorsjo.LLVM-MinGW.UCRT
+```
 
-1. Escribes lo que quieres en el chat del proyecto.
-2. Una IA (Claude por defecto) lee el proyecto y propone tareas. Para cada una decide IA, modelo, esfuerzo y si usa subagentes. Si hay varias tareas, la otra IA da una segunda opinión.
-3. Nada se modifica hasta que apruebas el plan.
-4. Trabajan en una rama y una copia aparte, en `~/.aiplatform/worktrees`. Las tareas de lectura van en paralelo y las que escriben, de una en una.
-5. La otra IA revisa cada cambio. Si ve problemas, el autor los corrige una vez y se vuelve a revisar. Si la otra IA no está disponible, revisa la misma que lo hizo y el panel te avisa de que no hay revisión cruzada.
-6. Ves los cambios y decides: integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
+</details>
 
-## Proyectos con git y sin git
+<details>
+<summary><b>Conectar el móvil</b></summary>
+<br>
 
-- **Repositorio git:** trabaja en una rama aparte y al integrar hace un merge en la tuya.
-- **Carpeta normal:** no hace falta git ni se crea nada dentro. LinkAIs guarda el historial en `~/.aiplatform/local`. Si la carpeta pesa mucho, los archivos grandes o binarios no se copian; las IAs saben cuáles son y pueden leerlos en tu carpeta, pero no cambiarlos. `.env`, claves y `node_modules` no se copian nunca.
+1. Instala [Tailscale](https://tailscale.com/download) en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.
+2. En LinkAIs, abre **Ajustes → Móvil → Conectar el móvil** y actívalo.
+3. Escanea el código. Vale una vez, durante 10 minutos.
+4. Añade LinkAIs a la pantalla de inicio cuando te lo proponga.
 
-Al integrar, un archivo tuyo que no se copió nunca se sobrescribe: LinkAIs avisa y deja todo como estaba.
+La dirección no cambia nunca. Con el ordenador apagado puedes leer las últimas conversaciones y escribir: los mensajes esperan en el móvil y se envían, una sola vez, cuando LinkAIs vuelve a estar abierto. Para aprobar e integrar, el ordenador tiene que estar encendido.
 
-## Cómo decide el reparto
+</details>
 
-- **Resultados reales.** De cada tarea terminada se guarda si la otra IA la aprobó a la primera, cuánto tardó y cuántos tokens gastó. Quien coordina lo ve al planificar, y tú en Trabajos.
-- **Memoria del proyecto.** Las decisiones que tomas en la conversación se apuntan y las reciben las dos IAs en cada tarea. Se ven, se añaden y se borran en Ajustes.
-- **Tú mandas.** Puedes pasar una tarea a la otra IA antes de aprobar el plan.
+## ¿Es seguro?
 
-## Conexiones
+Dejar que unas IAs toquen tu código merece una respuesta clara.
 
-En Ajustes aparecen los servidores MCP que ya tienes en Claude (`~/.claude.json`), en Codex (`codex mcp list`) y en el `.mcp.json` del proyecto. Todos empiezan apagados. Al activar uno:
+| | |
+|---|---|
+| **Qué ejecutas** | El código de este repositorio. No hay instalador ni un `.exe` ya hecho: la ventana la compilas tú. |
+| **Dependencias** | Una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). |
+| **Tus contraseñas** | No se piden nunca. Inicias sesión en los programas oficiales de Claude y Codex, y LinkAIs los ejecuta. |
+| **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. |
+| **Telemetría** | Ninguna en LinkAIs. No hay cuenta ni servidor de LinkAIs. |
+| **Red** | Solo escucha en tu ordenador y rechaza peticiones de otras webs. El acceso desde el móvil está apagado hasta que lo activas. Aun así va por tu red privada de Tailscale, y solo entran los móviles que vinculas. |
+| **Tus archivos** | Las IAs editan una copia aparte. Tu carpeta cambia cuando integras. |
+| **Qué deja en tu PC** | Esta carpeta y `.aiplatform`, en tu carpeta de usuario. Solo arranca con Windows si lo activas. |
 
-- lo pueden usar las dos IAs, aunque solo estuviera en una;
-- cada tarea del plan dice qué conexiones usa, y ninguna IA las recibe hasta que apruebas. Quien planifica y quien revisa no las tienen;
-- pueden cambiar datos fuera del proyecto, y eso no se deshace al descartar un trabajo.
+**El riesgo que sí existe:** en Windows, Claude no tiene sandbox. Solo puede usar una lista corta de comandos, pero las pruebas y los scripts del proyecto sí se ejecutan en tu PC. Usa LinkAIs con proyectos en los que confíes. Si activas una conexión MCP, lo que cambie fuera del proyecto no se deshace al descartar un trabajo.
 
-La plataforma solo guarda los nombres. Las claves siguen en los archivos de cada programa y no llegan al panel. La búsqueda en internet se activa aparte.
+**Para desinstalarla,** desactiva en LinkAIs el acceso desde el móvil y el arranque automático, si los usabas. Ciérrala y borra esta carpeta y `.aiplatform`. Con ella se borran también tu historial y lo que no hayas integrado.
 
-## Topes
+Hay más en [SECURITY.md](SECURITY.md), en inglés.
 
-En Consumo eliges si ver la cuota como «Me queda» o «He gastado», y el botón de al lado la vuelve a leer al momento.
+## Cómo funciona
 
-- **Por plan** (pestaña Consumo, arrastrando la marca): porcentaje de uso total a partir del cual no se usa esa IA. Se lee de tu cuenta, así que cuenta también lo que gastas fuera. Se vuelve a mirar cada 45 s y corta la tarea en marcha.
-- **Por proyecto** (pestaña Ajustes): tokens por IA en los últimos 7 días, sin contar caché. Se comprueba antes de cada llamada, así que la que esté en marcha puede pasarse.
+```mermaid
+flowchart LR
+  A[Lo pides] --> B[Una IA propone un plan]
+  B --> C[La otra da su opinión]
+  C --> D{Lo apruebas}
+  D --> E[Escriben en una copia]
+  E --> F[Revisa la otra IA]
+  F -->|problemas| E
+  F --> G{Lo integras}
+  G --> H[Tu carpeta]
+```
 
-Si una IA llega a su tope, sus tareas pasan a la otra. Si llegan las dos, el trabajo se pausa y lo reanudas cuando quieras.
+El motor es Node con SQLite. La interfaz es JavaScript sin compilar. La ventana es un programa pequeño en Rust. Los detalles están en [la guía de arquitectura](docs/arquitectura.md).
 
-## Seguridad
+## Colaborar
 
-- El servidor solo escucha en este ordenador y rechaza peticiones de otras webs.
-- Codex escribe dentro de su sandbox. Claude no tiene sandbox en Windows: solo puede editar en la copia de trabajo y ejecutar una lista corta de comandos (`src/providers/claude.js`), además de los que Claude Code considera de solo lectura. Ojo: `npm run` y las pruebas ejecutan código del proyecto sin aislar.
-- En cada proyecto eliges qué IAs pueden recibir sus archivos y mensajes (Ajustes, Privacidad).
-- No se cargan servidores MCP que no hayas activado ni se usan claves de API del entorno.
-- Se usan los programas oficiales de Claude y Codex con tu sesión, no se automatiza ninguna web.
-- Es para uso personal: no compartas el panel ni tus sesiones con otras personas.
+Las ideas, los avisos de fallos y los cambios son bienvenidos. Empieza por [CONTRIBUTING.md](CONTRIBUTING.md). Las pruebas usan IAs simuladas y no gastan cuota:
 
-## IAs locales
-
-Funcionan con [Ollama](https://ollama.com) en tu ordenador: no gastan cuota ni envían nada fuera. Si está abierto, se conectan solas.
-
-| Papel | Modelo | Para qué |
-|---|---|---|
-| Analizar | `qwen3.5:9b` | Tareas de lectura y respuestas cuando Claude y Codex están en su tope |
-| Redactar | `qwen3.5:4b` | Mejorar lo que escribes antes de enviarlo |
-| Buscar | `qwen3-embedding:0.6b` | Encontrar los archivos relacionados con tu petición |
-
-No modifican archivos. Si falta un modelo, `ollama pull <modelo>`. Para usar otros: `AIP_LOCAL_DEEP`, `AIP_LOCAL_FAST` y `AIP_LOCAL_EMBED`.
-
-## Desarrollo
-
-`npm run app:build` compila la ventana (`app/`) y deja `LinkAIs.exe` en esta carpeta, de donde no se debe mover: para tenerlo en el escritorio, crea un acceso directo. Hace falta Rust y, sin Visual Studio, `rustup target add x86_64-pc-windows-gnullvm` y LLVM-MinGW (`winget install MartinStorsjo.LLVM-MinGW.UCRT`).
-
-`npm test` usa IAs simuladas y no gasta cuota. `AIP_HOME` y `AIP_PORT` cambian la carpeta de datos y el puerto.
-
-La tipografía del panel es Archivo (licencia OFL, en `public/archivo-LICENSE.txt`).
-
-Cómo está hecho por dentro: [docs/arquitectura.md](docs/arquitectura.md). Para colaborar: [CONTRIBUTING.md](CONTRIBUTING.md).
+```powershell
+npm test
+```
 
 ## Licencia
 
-[MIT](LICENSE). LinkAIs no tiene relación con Anthropic ni con OpenAI.
+[MIT](LICENSE). La tipografía Archivo usa la [OFL](public/archivo-LICENSE.txt). LinkAIs no tiene relación con Anthropic ni con OpenAI.

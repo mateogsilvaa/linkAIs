@@ -1,62 +1,141 @@
-<p align="center"><img src="public/icon.svg" width="88" alt=""></p>
-<h1 align="center">LinkAIs</h1>
-<p align="center">Claude and Codex on the same team. You approve the plan and the result.</p>
-<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+<div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="web/img/equipo-oscuro.webp">
-  <img src="web/img/equipo-claro.webp" alt="A job in progress with five tasks split between Claude and Codex">
-</picture>
+<img src="public/icon.svg" width="96" alt="LinkAIs logo">
 
-LinkAIs is a Windows app that splits big projects between Claude and Codex, using the subscriptions you already have. One writes, the other reviews, and your folder does not change until you say so.
+# LinkAIs
 
-The interface is in Spanish for now.
+**Claude and Codex on the same team.**<br>
+One writes, the other reviews, and your folder does not change until you say so.
 
-## What it does
+[![Tests](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml/badge.svg)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-2bb673)](LICENSE)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4d7cff)
+![Node 24+](https://img.shields.io/badge/Node-24%2B-ec5a34)
 
-- **Plans with you.** You ask in the chat. One AI reads the project and proposes tasks, each with an AI, a model and a reason. The other gives a second opinion. Nothing starts until you approve.
-- **Works in a separate copy.** You see every change, then merge it, discard it or ask for more.
-- **Cross-reviews.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs says clearly that there was no cross-review.
-- **Respects your quota.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
-- **Works with any folder.** Git repositories and plain local folders. In plain folders it creates nothing.
-- **Remembers.** Your decisions reach both AIs in every task, and real results guide the next split.
-- **Connects your MCP servers.** They are off by default, and a task only gets the ones named in the plan you approve.
-- **Uses local AIs.** With [Ollama](https://ollama.com) they search your code, tidy up your requests and answer when you run out of quota.
+[Install](#install) · [Is it safe?](#is-it-safe) · [How it works](#how-it-works) · [Español](README.es.md)
 
-| See your quota as remaining or used | Approve the plan |
-|---|---|
-| ![Quota screen](web/img/consumo-claro.webp) | ![A plan waiting for approval](web/img/plan-claro.webp) |
+<img src="web/img/demo.webp" width="860" alt="Asking for a feature, approving the plan, watching Claude and Codex work, and merging the result">
+
+<sub>The real app with simulated AIs, so the waiting is shorter. The interface is in Spanish for now.</sub>
+
+</div>
+
+## Why
+
+You pay for Claude and for ChatGPT. Each one is good at different things, each one runs out at a different time, and neither checks the other's work. LinkAIs makes them work together, using the subscriptions you already have and no API keys.
+
+## Highlights
+
+- 🧭 **You approve the plan.** Every task says which AI does it, with which model and why. Swipe a task to give it to the other one.
+- 🔍 **They review each other.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs tells you there was no cross-review.
+- 🧪 **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
+- 🔋 **Your quota lasts.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
+- 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
+- 📁 **Any folder works.** Git repositories and plain folders, large files included.
+- 🧠 **It learns.** It remembers your decisions and which AI gets each kind of task right.
+- 💻 **Local AIs, if you want them.** With [Ollama](https://ollama.com) they search your code, tidy up your requests and answer when you run out of quota.
+
+<table>
+<tr>
+<td width="50%"><img src="web/img/plan-claro.webp" alt="A plan waiting for approval"><br><b>Approve the plan</b></td>
+<td width="50%"><img src="web/img/cambios-claro.webp" alt="The changed lines of a finished job"><br><b>Check every change</b></td>
+</tr>
+<tr>
+<td><img src="web/img/consumo-claro.webp" alt="Quota left in Claude and Codex"><br><b>See what is left of each plan</b></td>
+<td><img src="web/img/equipo-oscuro.webp" alt="Five tasks split between Claude and Codex, in dark mode"><br><b>Watch them work, light or dark</b></td>
+</tr>
+</table>
 
 ## Install
 
-You need Windows 10 or 11, [Node](https://nodejs.org) 24 or later, git, and to be signed in to [Codex CLI](https://github.com/openai/codex) and Claude (`npm run claude:login`).
+You need Windows 10 or 11, [Node 24+](https://nodejs.org), [git](https://git-scm.com), and the [Codex CLI](https://github.com/openai/codex) with your session open.
 
 ```powershell
 git clone https://github.com/mateogsilvaa/linkAIs.git
 cd linkAIs
 npm install
+npm run claude:login
 npm start
 ```
 
-Open http://localhost:4317.
+Open **http://localhost:4317**. A short tutorial shows you the rest.
 
-For the app with its own window, install [Rust](https://rustup.rs) and run `npm run app:build`. Without Visual Studio you also need `rustup target add x86_64-pc-windows-gnullvm` and `winget install MartinStorsjo.LLVM-MinGW.UCRT`. This leaves `LinkAIs.exe` in the project folder, where it has to stay.
+<details>
+<summary><b>Use it as a Windows app, with its own window</b></summary>
+<br>
 
-## Before you try it
+Install [Rust](https://rustup.rs) and run:
 
-- It is for personal use with your own subscriptions. It runs the official Claude and Codex programs with your session.
-- Your code is sent to Anthropic and OpenAI when their AIs work on it. You choose which ones can see each project.
-- **On Windows, Claude has no sandbox.** It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use it with projects you trust.
-- Whatever a connection changes outside the project is not undone when you discard a job.
-- The server only listens on your computer and rejects requests from other websites.
+```powershell
+npm run app:build
+```
 
-## Development
+This leaves `LinkAIs.exe` in the project folder, where it has to stay. Without Visual Studio you also need these two, once:
+
+```powershell
+rustup target add x86_64-pc-windows-gnullvm
+winget install MartinStorsjo.LLVM-MinGW.UCRT
+```
+
+</details>
+
+<details>
+<summary><b>Connect your phone</b></summary>
+<br>
+
+1. Install [Tailscale](https://tailscale.com/download) on your PC and your phone, with the same account. It is free for personal use.
+2. In LinkAIs, open **Ajustes → Móvil → Conectar el móvil** and turn it on.
+3. Scan the code. It works once, for 10 minutes.
+4. Add LinkAIs to your home screen when it suggests it.
+
+The address never changes. If the PC is off you can still read your latest conversations and write; the messages wait on the phone and are sent, once each, when LinkAIs is open again. Approving and merging need the PC to be on.
+
+</details>
+
+## Is it safe?
+
+Letting AIs loose on your code deserves a straight answer.
+
+| | |
+|---|---|
+| **What you run** | The source in this repository. There is no installer and no ready-made `.exe`: you build the window yourself. |
+| **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. |
+| **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
+| **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. |
+| **Telemetry** | None in LinkAIs. There is no LinkAIs account or server. |
+| **Network** | It listens only on your own computer and rejects requests from other websites. Phone access is off until you turn it on. Even then it goes through your private Tailscale network, and only the phones you link get in. |
+| **Your files** | The AIs edit a separate copy. Your folder changes when you merge. |
+| **What it leaves on your PC** | This folder and `.aiplatform` in your user folder. It starts with Windows only if you turn that on. |
+
+**The real risk:** on Windows, Claude has no sandbox. It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use LinkAIs with projects you trust. If you enable an MCP connection, whatever it changes outside the project is not undone when you discard a job.
+
+**To uninstall,** turn off phone access and automatic start in LinkAIs, if you used them. Close it, and delete this folder and `.aiplatform`. That also deletes your history and any work you have not merged.
+
+More in [SECURITY.md](SECURITY.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[You ask] --> B[One AI proposes a plan]
+  B --> C[The other gives its opinion]
+  C --> D{You approve}
+  D --> E[They write in a copy]
+  E --> F[The other AI reviews]
+  F -->|problems| E
+  F --> G{You merge}
+  G --> H[Your folder]
+```
+
+The engine is plain Node with SQLite. The interface is plain JavaScript with no build step. The window is a small Rust program. [The architecture guide](docs/arquitectura.md) has the details, in Spanish.
+
+## Contributing
+
+Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). The tests use simulated AIs, so they spend no quota:
 
 ```powershell
 npm test
 ```
-
-The tests use simulated AIs and spend no quota. The engine is plain Node with SQLite, the interface is plain JavaScript with no build step, and the window is Rust. [docs/arquitectura.md](docs/arquitectura.md) explains how it all fits together (in Spanish), and [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help.
 
 ## Licence
 

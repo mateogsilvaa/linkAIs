@@ -51,7 +51,7 @@ El coordinador decide con estas reglas y con los resultados reales de todos tus 
 - **Consumo:** cuota de cada plan, topes que se arrastran, gasto por día y en qué se va.
 - **Ajustes:** coordinador, topes del proyecto, notas, conexiones, privacidad, memoria, tema y avisos.
 
-Hay además un buscador de acciones (Ctrl+K), tema claro y oscuro, y animaciones que se reducen si Windows lo pide.
+La primera vez se abre un tutorial de cuatro pasos, que se puede repetir desde Ajustes. Hay además un buscador de acciones (Ctrl+K), tema claro y oscuro, y animaciones que se reducen si Windows lo pide.
 
 ## Arquitectura
 
@@ -64,6 +64,8 @@ Motor en Node (src/server.js)  ──  SQLite (~/.aiplatform/aiplatform.db)
         ├── codex           suscripción de ChatGPT
         ├── Ollama          IAs locales
         └── git             ramas y copias de trabajo
+
+Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  el mismo motor
 ```
 
 - **Motor:** Node 24 o superior, sin framework. Su única dependencia es Claude Code 2.1.358.
@@ -82,19 +84,40 @@ Motor en Node (src/server.js)  ──  SQLite (~/.aiplatform/aiplatform.db)
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
 | `src/search.js` | Búsqueda por significado en el código |
 | `src/git.js` | Ramas, copias de trabajo e integración |
+| `src/remote.js` | Acceso desde el móvil: enlace, códigos, móviles vinculados y arranque con Windows |
 | `src/db.js`, `src/config.js`, `src/proc.js` | Base de datos, valores por defecto y procesos |
-| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `dom.js`, `icons.js`, `style.css` |
+| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `tour.js` (tutorial), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |
-| `web/` | Página de presentación, sin dependencias |
+| `web/` | Página de presentación, sin dependencias. `lib.js` sale de `public/`: tras cambiar `motion.js`, `icons.js` o `dom.js`, ejecuta `node web/build.mjs` |
 
 ### Datos
 
-En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda) y `kv` (topes).
+En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda), `inbox` (mensajes del móvil) y `kv` (topes, tutorial y móviles vinculados).
+
+## Carpetas sin git
+
+El historial va aparte, en `local/`, y en tu carpeta no se crea nada. Los archivos pesados o binarios no entran en ese historial: se copian a cada copia de trabajo, y solo se guardan en el commit los que una IA cambie.
+
+- Al integrar un archivo pesado, tu original se conserva antes en `local/<id>/antes/`.
+- Si tú has cambiado ese archivo mientras tanto, no se integra.
+- No se copian los de más de 2 GB ni los que dejarían menos de 10 GB libres. Las IAs pueden leerlos en tu carpeta.
+- Borrar un archivo pesado en la copia no lo borra en tu proyecto.
+
+## Acceso desde el móvil
+
+1. Al activarlo, LinkAIs abre otra puerta local (4318) y pide a Tailscale que la publique por HTTPS en tu red privada. La dirección es el nombre de tu ordenador, así que no cambia.
+2. El código QR lleva un código de un solo uso, que caduca a los 10 minutos o tras 5 fallos. A cambio, el móvil recibe una llave en una cookie. En el ordenador solo queda su huella.
+3. El móvil guarda la app y las últimas conversaciones de 8 proyectos. Los mensajes escritos sin conexión llevan un número propio y esperan ahí. Al volver, se envían en orden, y uno repetido no cuenta dos veces.
+4. Si llegan varios mensajes a la vez, el motor los atiende de uno en uno.
+
+Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y desvincular solo se hace en el ordenador. Por la puerta del móvil todo necesita la llave, aunque la petición diga venir de este ordenador.
 
 ## Seguridad y privacidad
 
-- El servidor solo escucha en este ordenador y rechaza peticiones de otras webs.
+- El servidor solo escucha en este ordenador y rechaza peticiones de otras webs. El acceso desde el móvil empieza apagado.
+- Un móvil vinculado puede pedir trabajos, aprobarlos e integrarlos. Si lo pierdes, desvincúlalo en Ajustes.
+- Al activar el acceso, el nombre de tu ordenador en Tailscale queda en el registro público de certificados HTTPS. Con el nombre no se puede entrar.
 - En cada proyecto eliges si Claude y Codex pueden recibir sus archivos y mensajes.
 - Las conexiones empiezan apagadas. Solo las recibe la tarea que las nombra en un plan aprobado; quien planifica o revisa no las tiene.
 - LinkAIs guarda los nombres de las conexiones, no sus claves. Para Claude, las claves pasan por un archivo temporal que se borra al terminar la tarea.
@@ -108,11 +131,11 @@ En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el h
 2. **«Mejorar petición» lo hace un modelo pequeño.** Conviene leer el resultado antes de enviarlo; el mismo botón devuelve tu texto.
 3. **Sin una de las dos IAs no hay revisión cruzada.** Revisa la misma que hizo el cambio. El panel lo marca como autorrevisión en la tarea, antes de integrar y en la ventana de cambios, y no cuenta como acierto en los resultados.
 4. **En cambios muy grandes,** quien revisa recibe solo los primeros 120.000 caracteres, aunque puede leer los archivos.
-5. **Solo se usa en este PC.** Abrirlo desde el móvil exigiría añadir acceso por red con autenticación.
+5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
 6. **`LinkAIs.exe` no se puede repartir suelto:** necesita estar en esta carpeta, y tener Node, git, Codex y las sesiones iniciadas.
 7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. La versión de Claude está fijada; la de Codex es la instalada (0.180.0 al probarlo).
 8. **Sin probar:** los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
-9. **Carpetas enormes sin git:** solo se copian el texto y los binarios más pequeños, hasta unos 400 MB. Prepararla la primera vez puede tardar cerca de un minuto.
+9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.
 
 ## Comandos
 

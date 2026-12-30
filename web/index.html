@@ -2,9 +2,9 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LinkAIs: Claude y Codex en el mismo equipo</title>
-<meta name="description" content="App de Windows que reparte tus proyectos entre Claude y Codex con las suscripciones que ya tienes. Tú apruebas el plan y el resultado.">
+<meta name="description" content="App de Windows, gratis y de código abierto, que reparte tus proyectos entre Claude y Codex con las suscripciones que ya tienes. Tú apruebas el plan y el resultado.">
 <meta property="og:title" content="LinkAIs">
 <meta property="og:description" content="Claude y Codex en el mismo equipo. Tú apruebas el plan y el resultado.">
 <meta property="og:image" content="https://mateogsilvaa.github.io/linkAIs/img/portada.png">
@@ -12,118 +12,158 @@
 <link rel="icon" href="icon.svg">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script>{ const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; }</script>
+<script src="lib.js" defer></script>
 <script src="main.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#contenido" data-en="Skip to content">Ir al contenido</a>
-<header>
-  <a class="brand" href="#" aria-label="LinkAIs"><img src="icon.svg" alt="" width="34" height="34"><span><b>Link</b>AIs</span></a>
-  <nav aria-label="Principal">
-    <a href="#reparto" data-en="How work is split">El reparto</a>
+
+<div id="aura" aria-hidden="true">
+  <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="ga" x1="0" y1=".1" x2=".9" y2="1"><stop class="a1"/><stop class="a2" offset=".55"/><stop class="a3" offset="1"/></linearGradient>
+      <linearGradient id="gb" x1="1" y1=".9" x2=".1" y2="0"><stop class="b1"/><stop class="b2" offset=".55"/><stop class="b3" offset="1"/></linearGradient>
+    </defs>
+    <g class="fold fa"><path opacity=".35" d="M-300 1300V250C20 110 300 270 480 480S800 760 1080 660S1430 770 1440 1300Z"/><path opacity=".6" d="M-300 1300V400C40 270 270 420 430 600S770 890 1030 800S1310 880 1320 1300Z"/><path d="M-300 1300V590C10 480 190 600 330 750S640 1000 860 930S1090 1010 1100 1300Z"/></g>
+    <g class="fold fb"><path opacity=".35" d="M1900-300V750C1580 890 1300 730 1120 520S800 240 520 340S170 230 160-300Z"/><path opacity=".6" d="M1900-300V600C1560 730 1330 580 1170 400S830 110 570 200S290 120 280-300Z"/><path d="M1900-300V410C1590 520 1410 400 1270 250S960 0 740 70S510-10 500-300Z"/></g>
+  </svg>
+</div>
+
+<header id="nav" class="glass">
+  <a id="brand" href="#" aria-label="LinkAIs, inicio" data-en-label="LinkAIs, home"><img src="icon.svg" alt="" width="34" height="34"><span><b>Link</b>AIs</span></a>
+  <nav id="links" aria-label="Secciones" data-en-label="Sections">
+    <span class="pill" aria-hidden="true"></span>
     <a href="#pasos" data-en="How it works">Cómo funciona</a>
-    <a href="#instalar" data-en="Install">Instalar</a>
+    <a href="#cuota" data-en="Quota">Cuota</a>
+    <a href="#locales" data-en="Local AIs">IAs locales</a>
+    <a href="#confianza" data-en="Your PC">En tu PC</a>
   </nav>
-  <button id="lang" type="button" lang="en" aria-label="Switch to English">EN</button>
+  <div id="tools">
+    <button id="lang" class="round" type="button">EN</button>
+    <button id="theme" class="round sun" type="button"></button>
+    <a class="btn" href="#instalar" data-en="Install">Instalar</a>
+    <button id="menu" class="round" type="button" aria-expanded="false" aria-controls="links"></button>
+  </div>
+  <span id="read" aria-hidden="true"><i></i></span>
 </header>
 
 <main id="contenido">
-  <section class="hero">
-    <svg class="folds" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <defs>
-        <linearGradient id="ga" x1="0" y1=".1" x2=".9" y2="1"><stop class="a1"/><stop class="a2" offset=".55"/><stop class="a3" offset="1"/></linearGradient>
-        <linearGradient id="gb" x1="1" y1=".9" x2=".1" y2="0"><stop class="b1"/><stop class="b2" offset=".55"/><stop class="b3" offset="1"/></linearGradient>
-      </defs>
-      <g fill="url(#ga)"><path opacity=".35" d="M-300 1300V250C20 110 300 270 480 480S800 760 1080 660S1430 770 1440 1300Z"/><path opacity=".6" d="M-300 1300V400C40 270 270 420 430 600S770 890 1030 800S1310 880 1320 1300Z"/><path d="M-300 1300V590C10 480 190 600 330 750S640 1000 860 930S1090 1010 1100 1300Z"/></g>
-      <g fill="url(#gb)"><path opacity=".35" d="M1900-300V750C1580 890 1300 730 1120 520S800 240 520 340S170 230 160-300Z"/><path opacity=".6" d="M1900-300V600C1560 730 1330 580 1170 400S830 110 570 200S290 120 280-300Z"/><path d="M1900-300V410C1590 520 1410 400 1270 250S960 0 740 70S510-10 500-300Z"/></g>
-    </svg>
+  <section class="hero" id="inicio">
     <div class="pitch">
       <h1 data-en="Claude and Codex, on the same team">Claude y Codex, en el mismo equipo</h1>
-      <p data-en="LinkAIs is a Windows app that splits your projects between the two subscriptions you already have. One writes, the other reviews, and you approve the plan and the result.">LinkAIs es una app de Windows que reparte tus proyectos entre las dos suscripciones que ya tienes. Una escribe, la otra revisa, y tú apruebas el plan y el resultado.</p>
-      <div class="cta">
-        <a class="btn solid" href="#instalar" data-en="Install LinkAIs">Instalar LinkAIs</a>
-        <a class="btn" href="https://github.com/mateogsilvaa/linkAIs" data-en="View on GitHub">Ver en GitHub</a>
+      <p data-en="Ask for something big. One AI writes, the other reviews, and your folder does not change until you say so. It works with the subscriptions you already have.">Pide algo grande. Una IA escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
+      <div class="btns">
+        <a class="btn big" href="#instalar" data-en="Install LinkAIs">Instalar LinkAIs</a>
+        <a class="btn big quiet" href="https://github.com/mateogsilvaa/linkAIs" data-en="Read the code">Ver el código</a>
       </div>
+      <p class="fine" data-en="Free and open source, for Windows 10 and 11.">Gratis y de código abierto, para Windows 10 y 11.</p>
     </div>
-    <picture class="shot">
-      <source srcset="img/equipo-oscuro.webp" media="(prefers-color-scheme: dark)">
-      <img src="img/equipo-claro.webp" width="2160" height="1350" alt="Panel de LinkAIs: un trabajo en marcha con cinco tareas repartidas entre Claude y Codex" data-en-alt="LinkAIs panel: a job in progress with five tasks split between Claude and Codex">
-    </picture>
-  </section>
-
-  <section id="reparto" class="wrap">
-    <div class="lead">
-      <h2 data-en="It knows how much quota you have left">Sabe cuánta cuota te queda</h2>
-      <p data-en="LinkAIs reads the real usage of your plans and stops at the cap you set. If one AI runs out, its tasks go to the other. Try it: move the two bars.">LinkAIs lee el uso real de tus planes y para en el tope que tú pongas. Si una IA se queda sin margen, sus tareas pasan a la otra. Pruébalo: mueve las dos barras.</p>
-    </div>
-    <div class="demo">
-      <div class="dials">
-        <label class="dial claude"><span><b>Claude</b><output id="oc">46 %</output></span><span class="track"><i></i><em></em><input id="rc" type="range" min="0" max="100" value="46" aria-label="Cuota gastada de Claude" data-en-label="Claude quota used"></span></label>
-        <label class="dial codex"><span><b>Codex</b><output id="ox">33 %</output></span><span class="track"><i></i><em></em><input id="rx" type="range" min="0" max="100" value="33" aria-label="Cuota gastada de Codex" data-en-label="Codex quota used"></span></label>
-      </div>
-      <p id="state" role="status"></p>
-      <div class="lanes" id="lanes"></div>
+    <div class="try">
+      <div id="demo" class="glass" role="group" aria-label="Demostración de LinkAIs" data-en-label="LinkAIs demo"></div>
+      <p class="fine" data-en="A demo with sample data. Approve the plan, or slide a task to hand it to the other AI.">Demostración con datos de ejemplo. Aprueba el plan, o desliza una tarea para pasarla a la otra IA.</p>
     </div>
   </section>
 
   <section id="pasos" class="wrap">
     <div class="lead">
       <h2 data-en="Nothing changes without your approval">Nada cambia sin tu visto bueno</h2>
-      <p data-en="The AIs work in a separate copy. Your folder only changes when you press Merge.">Las IAs trabajan en una copia aparte. Tu carpeta solo cambia cuando pulsas Integrar.</p>
+      <p data-en="The AIs work in a separate copy of your project. These are real screens of the app, with made-up projects.">Las IAs trabajan en una copia aparte de tu proyecto. Estas son pantallas reales de la app, con proyectos inventados.</p>
     </div>
     <div class="flow">
-      <ol>
-        <li><h3 data-en="You ask in the chat">Lo pides en el chat</h3><p data-en="One AI reads the project and proposes tasks. For each one it picks who does it, with which model and why.">Una IA lee el proyecto y propone tareas. En cada una elige quién la hace, con qué modelo y por qué.</p></li>
-        <li><h3 data-en="You approve the plan">Apruebas el plan</h3><p data-en="The other AI gives a second opinion first. You can move tasks from one to the other.">Antes, la otra IA da su segunda opinión. Puedes pasar tareas de una a otra.</p></li>
-        <li><h3 data-en="They work and review each other">Trabajan y se revisan</h3><p data-en="Whoever did not write the change reviews it. If only one AI is available, LinkAIs clearly warns you that there was no cross-review.">Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.</p></li>
-        <li><h3 data-en="You decide">Decides tú</h3><p data-en="You see every change, then merge it, discard it or ask for more.">Ves cada cambio y lo integras, lo descartas o pides más.</p></li>
-      </ol>
-      <picture class="shot">
-        <source srcset="img/plan-oscuro.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/plan-claro.webp" width="1650" height="1140" loading="lazy" alt="Un plan con dos tareas que espera el visto bueno" data-en-alt="A plan with two tasks waiting for approval">
-      </picture>
+      <div id="steps"></div>
+      <div id="screen" class="glass"></div>
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="lead"><h2 data-en="Made for projects that last">Hecho para proyectos que duran</h2></div>
-    <dl class="facts">
-      <div><dt data-en="Git or a plain folder">Con git o una carpeta normal</dt><dd data-en="If the folder has no git, LinkAIs keeps its copies elsewhere and creates nothing inside it.">Si la carpeta no usa git, LinkAIs guarda sus copias en otro sitio y no crea nada dentro.</dd></div>
-      <div><dt data-en="Remembers your decisions">Recuerda lo que decides</dt><dd data-en="What you settle in the chat reaches both AIs in every task. You can read it and delete it.">Lo que acuerdas en el chat llega a las dos IAs en cada tarea. Puedes leerlo y borrarlo.</dd></div>
-      <div><dt data-en="Learns who does what best">Aprende quién acierta</dt><dd data-en="It tracks first-time approvals, duration and tokens, and uses them to split the next job.">Guarda aprobaciones a la primera, duración y tokens, y los usa en el siguiente reparto.</dd></div>
-      <div><dt data-en="Your connections, off by default">Tus conexiones, apagadas</dt><dd data-en="It finds the MCP servers you already have. A task only gets the ones named in the plan you approve.">Encuentra los servidores MCP que ya tienes. Cada tarea recibe solo los que nombra el plan que apruebas.</dd></div>
-      <div><dt data-en="Local AIs that cost nothing">IAs locales que no gastan</dt><dd data-en="With Ollama they search your code, tidy up your requests and answer when you are out of quota.">Con Ollama buscan en tu código, ordenan tus peticiones y contestan si te quedas sin cuota.</dd></div>
-      <div><dt data-en="You choose who sees what">Eliges quién ve qué</dt><dd data-en="Each project says whether Claude, Codex or both may receive its files.">En cada proyecto decides si Claude, Codex o las dos pueden recibir sus archivos.</dd></div>
-    </dl>
-  </section>
-
-  <section id="instalar" class="wrap install">
+  <section id="cuota" class="wrap">
     <div class="lead">
-      <h2 data-en="Install">Instalar</h2>
-      <p data-en="You need Windows 10 or 11, Node 24 or later, git, and to be signed in to Codex and Claude.">Necesitas Windows 10 u 11, Node 24 o superior, git y tener la sesión iniciada en Codex y en Claude.</p>
+      <h2 data-en="It never burns your whole quota">No se come toda tu cuota</h2>
+      <p data-en="LinkAIs reads the real usage of your plans and stops at the cap you set. If one AI runs out, its tasks go to the other. Move the two bars.">LinkAIs lee el uso real de tus planes y para en el tope que tú pongas. Si una IA se queda sin margen, sus tareas pasan a la otra. Mueve las dos barras.</p>
     </div>
-    <div>
+    <div class="glass board">
+      <div class="dials">
+        <label class="dial claude"><span><b>Claude</b><num-roll id="oc" value="46" suffix=" %"></num-roll></span><span class="track"><i></i><em></em><input id="rc" type="range" min="0" max="100" value="46" aria-label="Cuota gastada de Claude" data-en-label="Claude quota used"></span></label>
+        <label class="dial codex"><span><b>Codex</b><num-roll id="ox" value="33" suffix=" %"></num-roll></span><span class="track"><i></i><em></em><input id="rx" type="range" min="0" max="100" value="33" aria-label="Cuota gastada de Codex" data-en-label="Codex quota used"></span></label>
+      </div>
+      <p id="state" role="status"></p>
+      <div class="split-lanes" id="split"></div>
+    </div>
+  </section>
+
+  <section id="aprende" class="wrap split">
+    <div class="lead">
+      <h2 data-en="It learns who gets it right">Aprende quién acierta</h2>
+      <p data-en="It records whether each task was approved first time, how long it took and how many tokens it used. The next split takes that into account.">Guarda si cada tarea se aprobó a la primera, cuánto tardó y cuántos tokens gastó. El siguiente reparto lo tiene en cuenta.</p>
+      <p data-en="It also remembers what you decide in the chat, and both AIs receive it in every task.">También recuerda lo que decides en el chat, y las dos IAs lo reciben en cada tarea.</p>
+    </div>
+    <div class="glass board">
+      <div id="sort" class="seg" role="radiogroup" aria-label="Ordenar" data-en-label="Sort"></div>
+      <ul id="jobs"></ul>
+      <p class="fine" data-en="Sample tasks.">Tareas de ejemplo.</p>
+    </div>
+  </section>
+
+  <section id="locales" class="wrap">
+    <div class="lead">
+      <h2 data-en="Three local AIs that cost nothing">Tres IAs locales que no gastan nada</h2>
+      <p data-en="They are optional. They run on your PC with Ollama, use no quota and send nothing out. They do the three jobs where a small model really helps.">Son opcionales. Funcionan en tu PC con Ollama, no gastan cuota y no envían nada fuera. Hacen los tres trabajos en los que un modelo pequeño ayuda de verdad.</p>
+    </div>
+    <div id="models"></div>
+  </section>
+
+  <section id="movil" class="wrap split phone">
+    <img id="phone" width="780" height="1688" loading="lazy" alt="LinkAIs en el móvil con el ordenador apagado: dos mensajes esperan para enviarse">
+    <div class="lead">
+      <h2 data-en="Keep going from your phone">Sigue desde el móvil</h2>
+      <p data-en="Your PC is the server. Turn it on, scan a code and install LinkAIs on your home screen. It works at home and away, always at the same address.">Tu ordenador es el servidor. Lo activas, escaneas un código e instalas LinkAIs en la pantalla de inicio. Funciona en casa y fuera, siempre en la misma dirección.</p>
+      <p data-en="If the PC is off, your messages wait on the phone and are sent when it comes back.">Si el ordenador está apagado, tus mensajes esperan en el móvil y se envían cuando vuelve.</p>
+      <p class="fine" data-en="It uses Tailscale, free for personal use. Only the phones you link get in.">Usa Tailscale, gratis para uso personal. Solo entran los móviles que vinculas.</p>
+    </div>
+  </section>
+
+  <section id="confianza" class="wrap">
+    <div class="lead">
+      <h2 data-en="What it does on your PC">Qué hace en tu PC</h2>
+      <p data-en="You are about to let two AIs work on your code. This is what you should know first.">Vas a dejar que dos IAs trabajen en tu código. Esto es lo que conviene saber antes.</p>
+    </div>
+    <div class="glass trust">
+      <dl>
+        <div><dt data-en="It only listens on your computer">Solo escucha en tu ordenador</dt><dd data-en="It rejects requests from other websites. Phone access is off until you turn it on, and it goes through your private network.">Rechaza peticiones de otras webs. El acceso desde el móvil está apagado hasta que lo activas, y va por tu red privada.</dd></div>
+        <div><dt data-en="There is no LinkAIs server">No hay ningún servidor de LinkAIs</dt><dd data-en="No account and no analytics. Your code goes to Anthropic and OpenAI, just as when you use Claude or Codex, and you choose which of them sees each project.">Ni cuenta ni analíticas. Tu código va a Anthropic y a OpenAI, igual que al usar Claude o Codex, y eliges cuál ve cada proyecto.</dd></div>
+        <div><dt data-en="It never asks for your password">No te pide la contraseña</dt><dd data-en="You sign in to the official Claude and Codex programs. LinkAIs only runs them.">Inicias sesión en los programas oficiales de Claude y Codex. LinkAIs solo los ejecuta.</dd></div>
+        <div><dt data-en="It is easy to remove">Se quita en un minuto</dt><dd data-en="Delete the linkAIs folder and <code>.aiplatform</code> in your user folder. It installs no services and starts with Windows only if you ask it to.">Borra la carpeta linkAIs y <code>.aiplatform</code>, en tu carpeta de usuario. No instala servicios y solo arranca con Windows si se lo pides.</dd></div>
+      </dl>
+      <aside>
+        <h3 data-en="The risk that does exist">El riesgo que sí existe</h3>
+        <p data-en="On Windows, Claude has no sandbox. It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use LinkAIs with projects you trust.">En Windows, Claude no tiene sandbox. Solo puede usar una lista corta de comandos, pero las pruebas y los scripts del proyecto sí se ejecutan en tu PC. Usa LinkAIs con proyectos en los que confíes.</p>
+        <a href="https://github.com/mateogsilvaa/linkAIs/blob/main/SECURITY.md" data-en="Security details">Detalles de seguridad</a>
+      </aside>
+    </div>
+  </section>
+
+  <section id="instalar" class="wrap">
+    <div class="glass install">
+      <div>
+        <h2 data-en="Install it with five commands">Instálala con cinco comandos</h2>
+        <p data-en="You need Node 24 or later, git, and Codex CLI with your session open. Then open <code>http://localhost:4317</code>.">Necesitas Node 24 o superior, git y Codex CLI con tu sesión iniciada. Después abre <code>http://localhost:4317</code>.</p>
+        <p data-en="For the app with its own window, install Rust and run <code>npm run app:build</code>. The app is only in Spanish for now.">Para tener la app con su propia ventana, instala Rust y ejecuta <code>npm run app:build</code>. Por ahora la app está solo en español.</p>
+      </div>
       <div class="code"><pre id="cmd"><code>git clone https://github.com/mateogsilvaa/linkAIs.git
 cd linkAIs
 npm install
-npm start</code></pre><button id="copy" type="button" data-en="Copy">Copiar</button></div>
-      <p data-en="Then open <code>http://localhost:4317</code>. For the app with its own window, install Rust and run <code>npm run app:build</code>.">Después abre <code>http://localhost:4317</code>. Para tener la app con ventana propia, instala Rust y ejecuta <code>npm run app:build</code>.</p>
+npm run claude:login
+npm start</code></pre><button id="copy" class="btn" type="button"></button></div>
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="lead"><h2 data-en="Good to know first">Antes de probarlo</h2></div>
-    <ul class="notes">
-      <li data-en="It is for personal use with your own subscriptions. It uses the official Claude and Codex programs.">Es para uso personal con tus propias suscripciones. Usa los programas oficiales de Claude y de Codex.</li>
-      <li data-en="Your code is sent to Anthropic and OpenAI when their AIs work on it, just as if you used them directly.">Tu código se envía a Anthropic y a OpenAI cuando sus IAs trabajan en él, igual que si las usaras por separado.</li>
-      <li data-en="On Windows, Claude has no sandbox. It has a short list of allowed commands, but a project's tests and scripts do run on your PC.">En Windows, Claude no tiene sandbox. Solo puede usar una lista corta de comandos, pero las pruebas y los scripts del proyecto sí se ejecutan en tu PC.</li>
-      <li data-en="The app is in Spanish for now.">Por ahora la app está solo en español.</li>
-    </ul>
-  </section>
+  <footer class="wrap">
+    <p data-en="LinkAIs is open source under the MIT licence. It is not affiliated with Anthropic or OpenAI.">LinkAIs es de código abierto, con licencia MIT. No tiene relación con Anthropic ni con OpenAI.</p>
+    <a href="https://github.com/mateogsilvaa/linkAIs">GitHub</a>
+  </footer>
 </main>
-
-<footer class="wrap">
-  <p data-en="LinkAIs is open source under the MIT licence. It is not affiliated with Anthropic or OpenAI.">LinkAIs es software libre con licencia MIT. No tiene relación con Anthropic ni con OpenAI.</p>
-  <a href="https://github.com/mateogsilvaa/linkAIs">GitHub</a>
-</footer>
+<p id="say" class="sr" role="status"></p>
+<dialog id="ask" class="glass"></dialog>
+<noscript><style>#demo,#steps,#screen,#models,#sort,#split,#copy,.dials{display:none}</style></noscript>
 </body>
 </html>
