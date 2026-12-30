@@ -13,6 +13,7 @@ import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
 import { discover, publicView } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
+import { createAccounts, PAID } from './accounts.js';
 import { fingerprint, loads, supervise, watch, RESTART } from './update.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,18 +33,21 @@ const text = (v, max, name) => {
 async function bodyOf(req) {
   const no = (code, m) => { throw Object.assign(new Error(m), { code }); };
   if (!req.headers['content-type']?.startsWith('application/json')) no(415, 'Se esperaba JSON');
-  let raw = '';
-  for await (const c of req) { raw += c; if (raw.length > 200_000) no(413, 'Demasiado grande'); }
-  return JSON.parse(raw || '{}');
+  // Se juntan los trozos antes de leerlos: una letra con tilde puede llegar partida en dos.
+  const parts = [];
+  let size = 0;
+  for await (const c of req) { parts.push(c); size += c.length; if (size > 400_000) no(413, 'Demasiado grande'); }
+  try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return no(400, 'La petición no se entiende.'); }
 }
 
-export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {} } = {}) {
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
   const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
-  const quota = createQuota({ db, providers });
-  const orch = createOrchestrator({ db, providers, quota, emit, home, pollMs, connections });
+  const accounts = createAccounts({ db, providers, home, ...(login ? { login } : {}), onChange: (a) => { quota.forget(a); emit({ type: 'accounts' }); } });
+  const quota = createQuota({ db, providers, accounts });
+  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections });
   let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
   const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
@@ -173,6 +177,11 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
         secondOpinion: !!b.secondOpinion, notes: b.notes,
         allow: { claude: b.allow?.claude !== false, codex: b.allow?.codex !== false },
         connections: Array.isArray(b.connections) ? [...new Set(b.connections)].filter((c) => typeof c === 'string' && /^[\w-]{1,60}$/.test(c)).slice(0, 20) : [],
+        accounts: Object.fromEntries(PAID.map((x) => {
+          const a = b.accounts?.[x] ?? p.settings.accounts[x];
+          if (!accounts.exists(x, a)) throw new Error('Esa cuenta no existe.');
+          return [x, a];
+        })),
         web: b.web === true,
         maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
         weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
@@ -196,8 +205,11 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
     'GET /api/usage': () => spending(),
     'GET /api/projects/:id/usage': (id) => spending(mustProject(id).id),
-    'GET /api/quota': () => quota.snapshot(),
-    'POST /api/quota/refresh': () => quota.snapshot(0),
+    'GET /api/quota': (_, b) => quota.snapshot(undefined, db.project(Number(b.project))),
+    'POST /api/quota/refresh': (_, b) => quota.snapshot(0, db.project(Number(b.project))),
+    'POST /api/accounts': (_, b) => ({ id: accounts.add(String(b.provider), text(b.name, 30, 'Nombre')) }),
+    'POST /api/accounts/login': (_, b) => { accounts.connect(String(b.provider), String(b.id)); return {}; },
+    'POST /api/accounts/remove': (_, b) => { accounts.remove(String(b.provider), String(b.id)); return {}; },
     'PUT /api/limits': (_, b) => {
       const one = (x, n) => ({ short: int(x?.short, 0, 100, n), week: int(x?.week, 0, 100, n) });
       db.setLimits({ claude: one(b.claude, 'Tope de Claude'), codex: one(b.codex, 'Tope de Codex') });
@@ -238,7 +250,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       }
       if (!phone) return fail(401, 'Este móvil no está vinculado.');
       // Quién puede entrar solo se decide delante del ordenador.
-      if (/^\/api\/(remote|tour)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
+      if (/^\/api\/(remote|tour|accounts)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
     if (url.pathname === '/api/events') {
@@ -262,17 +274,19 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
-      const body = req.method === 'GET' ? {} : await bodyOf(req);
+      const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await bodyOf(req);
       reply(200, JSON.stringify(await routes[key](m?.[2], body)));
     } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };
-  const server = http.createServer(handler(false));
+  // Tailscale y el navegador reutilizan conexiones: con los 5 s de serie, un mensaje podía salir por una que se acababa de cerrar.
+  const patient = (s) => Object.assign(s, { keepAliveTimeout: 120_000 });
+  const server = patient(http.createServer(handler(false)));
   // Otra puerta, solo para lo que llega del móvil: así nada de fuera puede pasar por este ordenador.
   const far = (() => {
     let s = null, port;
     return {
       open: () => port ??= new Promise((ok, no) => {
-        s = http.createServer(handler(true));
+        s = patient(http.createServer(handler(true)));
         s.once('error', (e) => { port = undefined; no(new Error(e.code === 'EADDRINUSE' ? `Otro programa está usando el puerto ${remotePort}.` : e.message)); });
         s.listen(remotePort, '127.0.0.1', () => ok(s.address().port));
       }),

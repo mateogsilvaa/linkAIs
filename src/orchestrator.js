@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import * as G from './git.js';
 import * as P from './prompts.js';
@@ -18,9 +19,10 @@ export const spare = (models, tried) => {
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
-export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 45_000, connections = discover }) {
+export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover }) {
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
   const blockedReason = async (id, project, maxAge) => (project?.settings.allow?.[id] === false ? `${NAMES[id]} no tiene permiso para ver este proyecto` : quota.blockedReason(id, project, maxAge));
+  const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
   const active = new Map(); // runId -> AbortController
   const chatting = new Map(); // projectId -> AbortController
   const search = providers.local?.embed && createSearch({ db, embed: (i, s) => providers.local.embed(i, s) });
@@ -45,7 +47,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     return (await Promise.all(Object.values(providers).map(async (p) => {
       let models = [];
       let blocked = null;
-      try { models = await p.models(); } catch (e) { blocked = e.message; }
+      try { models = await modelsOf(p.id, project); } catch (e) { blocked = e.message; }
       if (p.id === 'local' && !models.length) return null;
       blocked = (project.settings.allow?.[p.id] === false ? await blockedReason(p.id, project) : blocked) ?? await blockedReason(p.id, project);
       return { id: p.id, models, blocked };
@@ -60,7 +62,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         if (!e.busy || signal?.aborted) throw e;
         // Las saturaciones suelen durar segundos: una segunda oportunidad y, si no, otro modelo.
         if (!again) { again = true; await new Promise((r) => setTimeout(r, Math.min(4000, pollMs))); continue; }
-        const models = await providers[providerId].models().catch(() => []);
+        const models = await modelsOf(providerId, project).catch(() => []);
         const now = opts.model || models.find((m) => m.isDefault)?.id;
         tried.push(now);
         const next = spare(models, tried);
@@ -73,7 +75,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
   }
   async function once(providerId, opts, { project, run, task, role, signal }) {
     const reason = await blockedReason(providerId, project);
-    if (reason) throw new Paused(reason);
+    if (reason) throw Object.assign(new Paused(reason), { limit: true });
+    const account = accounts.of(project, providerId);
     const ctl = new AbortController();
     const onAbort = () => ctl.abort(signal.reason);
     if (signal?.aborted) throw signal.reason;
@@ -87,7 +90,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const mins = Math.floor((Date.now() - heard) / 60_000);
       if (mins >= 3) tell(`Sin novedades desde hace ${mins} min. Lo último: ${said || 'empezar'}`, 'tool');
       const r = await blockedReason(providerId, db.project(project.id), pollMs / 2).catch(() => null);
-      if (r) ctl.abort(new Paused(r));
+      if (r) ctl.abort(Object.assign(new Paused(r), { limit: true }));
     }, pollMs);
     const record = (u) => u && db.insert('usage', {
       project_id: project.id, run_id: run?.id, task_id: task?.id, role, provider: providerId, model: u.model,
@@ -95,7 +98,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     });
     try {
       const r = await providers[providerId].run({
-        ...opts, model: opts.model || undefined, effort: opts.effort || undefined, signal: ctl.signal,
+        ...opts, model: opts.model || undefined, effort: opts.effort || undefined, account, signal: ctl.signal,
         onEvent: (e) => { heard = Date.now(); said = clip(e.text, 400); if (e.kind === 'text' && task) task.last = clip(e.text, 3000); tell(said, e.kind); },
       });
       record(r.usage);
@@ -181,7 +184,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const ready = runs.find((r) => r.status === 'ready');
       const history = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 16', projectId).reverse()
         .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 3000)}`).join('\n\n');
-      const cwd = ready?.worktree ?? project.path;
+      const cwd = ready?.worktree && fs.existsSync(ready.worktree) ? ready.worktree : project.path;
+      if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
       const hints = await hintsFor(project, cwd, text, ctl.signal);
       stage('pensar');
       const ctx = { project, role: 'coordinar', signal: ctl.signal };
@@ -272,14 +276,15 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     const extra = await G.extras(project.path, run.worktree);
     const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const ask = () => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: resumed && { sha, notes: task.result } }) });
+    const ask = (half = resumed, notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: half && { sha, notes } }) });
     let r;
     try { r = await call(task.provider, ask(), ctx); } catch (e) {
       const alt = other(task.provider);
-      if (!e.busy || signal.aborted || await blockedReason(alt, project)) throw e;
-      say(project.id, 'system', `${NAMES[task.provider]} está saturado. «${task.title}» pasa a ${NAMES[alt]}.`);
+      if (!(e.busy || e.limit) || signal.aborted || await blockedReason(alt, project)) throw e;
+      say(project.id, 'system', `${e.limit ? e.message : `${NAMES[task.provider]} está saturado`}. «${task.title}» pasa a ${NAMES[alt]}${write ? ', que sigue donde se quedó' : ''}.`);
+      if (write) await G.unlock(run.worktree);
       setTask(run, task, { provider: alt, model: alt === 'claude' ? 'sonnet' : '', effort: '' });
-      r = await call(alt, ask(), ctx);
+      r = await call(alt, ask(write, task.last ?? task.result), ctx);
     }
     setTask(run, task, { result: r.text });
     let rev = null;
@@ -387,7 +392,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       if (!task) throw new Error('Esa tarea no existe.');
       const run = need(task.run_id, 'proposed');
       if (provider === 'local' && task.kind === 'write') throw new Error('La IA local no puede modificar archivos.');
-      const models = await providers[provider].models();
+      const models = await modelsOf(provider, db.project(run.project_id));
       const model = models.find((m) => m.isDefault || m.id === 'sonnet') ?? models[0];
       if (!model) throw new Error(`${NAMES[provider]} no está disponible.`);
       need(task.run_id, 'proposed');
@@ -424,6 +429,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     reject: (id) => { const run = need(id, 'proposed'); setRun(run, { status: 'discarded' }); },
     diff: async (id) => {
       const run = need(id, 'ready', 'paused');
+      // Tras un cierre brusco puede haber cambios a medias sin guardar.
+      if (run.status === 'paused') await locked(run.project_id, async () => { need(id, 'paused'); await G.unlock(run.worktree); await G.commitAll(run.worktree, `A medias: ${run.title}`); });
       return { stat: await G.git(run.worktree, 'diff', '--stat', run.base_sha, 'HEAD'), diff: clip(await G.git(run.worktree, 'diff', run.base_sha, 'HEAD'), 400_000) };
     },
     merge: (id) => {

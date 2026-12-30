@@ -47,7 +47,7 @@ test('móvil: se vincula una vez con un código y nadie más entra', async (t) =
   const cookie = paired.cookie.split(';')[0];
   assert.equal((await phone('GET', '/api/projects', { cookie })).data[0].name, 'P');
   assert.equal((await phone('POST', '/api/pair', { body: { code: on.code } })).status, 400, 'el código sirve una vez');
-  for (const url of ['/api/remote/off', '/api/remote/code', '/api/remote/on']) assert.equal((await phone('POST', url, { body: {}, cookie })).status, 403);
+  for (const url of ['/api/remote/off', '/api/remote/code', '/api/remote/on', '/api/accounts', '/api/accounts/login', '/api/accounts/remove']) assert.equal((await phone('POST', url, { body: {}, cookie })).status, 403);
   const s = await x.api('GET', '/api/remote');
   assert.equal(s.devices[0].name, 'iPhonescript'); assert.equal(s.devices[0].hash, undefined);
   assert.ok(!JSON.stringify(x.app.db.kv('remote')).includes(cookie.split('=')[1]), 'la llave no se guarda');

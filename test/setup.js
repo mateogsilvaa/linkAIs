@@ -11,17 +11,19 @@ import { discover, publicView, claudeConfig, codexConfig } from '../src/connecti
 
 export const T = (o = {}) => ({ key: 't1', title: 'Crear a', instructions: 'crea a.txt', kind: 'write', provider: 'codex', model: 'cx', effort: 'low', subagents: false, needs_review: true, depends_on: [], connections: [], reason: 'x', ...o });
 export const until = async (fn, what) => {
-  for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
+  // Por tiempo y con margen: con el ordenador ocupado, cada git puede tardar varios segundos.
+  for (const end = Date.now() + 60_000; Date.now() < end;) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
   assert.fail(`No llegó a: ${what}`);
 };
 
-export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], system } = {}) {
+export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], system, login } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-'));
   const calls = [];
   const fake = (id) => ({
     id,
     models: async () => (id === 'local' ? [] : [{ id: id === 'codex' ? 'cx' : 'sonnet', isDefault: true, efforts: ['low', 'medium'] }]),
-    quota: async () => ({ plan: 'x', blocked: null, windows: [{ id: 'week', label: 'Semana', pct: pct[id] ?? 10, resetsAt: null }] }),
+    login: (account) => ({ cmd: id, args: ['login'], env: { home: account.home } }),
+    quota: async (account) => ({ plan: 'x', blocked: null, windows: [{ id: 'week', label: 'Semana', pct: pct[id] ?? 10, resetsAt: null }] }),
     run: async (o) => {
       calls.push({ id, ...o });
       const usage = { model: 'm', fresh: 100, cached: 5, output: 10 };
@@ -33,7 +35,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
       return { text: 'hecho', usage };
     },
   });
-  const app = createApp({ home: path.join(root, 'home'), providers: { claude: fake('claude'), codex: fake('codex'), local: { ...fake('local'), ...local } }, pollMs: 40, connections: async () => links, remotePort: 0, system });
+  const app = createApp({ home: path.join(root, 'home'), providers: { claude: fake('claude'), codex: fake('codex'), local: { ...fake('local'), ...local } }, pollMs: 40, connections: async () => links, remotePort: 0, system, login });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://localhost:${app.server.address().port}`;
   t.after(async () => {

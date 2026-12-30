@@ -1,29 +1,36 @@
+import { MAIN, PAID } from './accounts.js';
+
 const FRESH = 60_000;
 const USABLE = 15 * 60_000;
+const NAMES = { claude: 'Claude', codex: 'Codex' };
 
-/** Lee y recuerda la cuota de cada IA, y decide si se puede usar. */
-export function createQuota({ db, providers, now = Date.now }) {
+/** Lee y recuerda la cuota de cada cuenta, y decide si se puede usar. */
+export function createQuota({ db, providers, accounts, now = Date.now }) {
   const cache = {};
   const pending = {};
-  async function read(id, maxAge = FRESH) {
-    const c = cache[id];
+  const keyOf = (a) => `${a.provider}:${a.id}`;
+  async function read(a, maxAge = FRESH) {
+    const key = keyOf(a), c = cache[key];
     if (c?.data && now() - c.at < maxAge) return c;
-    pending[id] ??= providers[id].quota()
-      .then((data) => { cache[id] = { data, at: now(), error: null }; }, (e) => { cache[id] = { ...cache[id], error: e.message }; })
-      .finally(() => { delete pending[id]; });
-    await pending[id];
-    return cache[id];
+    pending[key] ??= providers[a.provider].quota(a)
+      .then((data) => { cache[key] = { data, at: now(), error: null }; }, (e) => { cache[key] = { ...cache[key], error: e.message }; })
+      .finally(() => { delete pending[key]; });
+    await pending[key];
+    return cache[key];
   }
   /** null si se puede usar; si no, el motivo. */
   async function blockedReason(id, project, maxAge) {
     if (id === 'local') return null;
-    const name = id === 'claude' ? 'Claude' : 'Codex';
-    const c = await read(id, maxAge);
+    let a;
+    try { a = accounts.of(project, id); } catch (e) { return e.message; }
+    const name = a.id === MAIN ? NAMES[id] : `${NAMES[id]} (${a.name})`;
+    const lim = db.limits()[id];
+    const c = await read(a, maxAge);
     // Sin una lectura reciente no se puede garantizar el tope, así que no se gasta.
     if (!c.data || now() - c.at > USABLE) return `No puedo leer la cuota de ${name}: ${c.error}`;
     if (c.data.blocked) return `${name}: ${c.data.blocked}`;
-    const lim = db.limits()[id];
     for (const w of c.data.windows) {
+      if (lim[w.id] <= 0) return `Tienes el tope de ${NAMES[id]} en 0 %, así que LinkAIs no lo usa. Súbelo en Consumo`;
       const expired = w.resetsAt && w.resetsAt < now();
       if (!expired && w.pct >= lim[w.id]) return `${name} ha llegado a tu tope (${Math.round(w.pct)} % de ${lim[w.id]} %, ${w.label.toLowerCase()})`;
     }
@@ -33,11 +40,21 @@ export function createQuota({ db, providers, now = Date.now }) {
   }
   return {
     blockedReason,
-    async snapshot(maxAge) {
-      const ids = ['claude', 'codex'];
-      await Promise.all(ids.map((id) => read(id, maxAge)));
+    forget: (a) => { delete cache[keyOf(a)]; },
+    /** Todas las cuentas. Las que no usa este proyecto se leen con menos frecuencia: cada lectura abre un programa. */
+    async snapshot(maxAge, project) {
       const lim = db.limits();
-      return Object.fromEntries(ids.map((id) => [id, { ...cache[id].data, error: cache[id].error, at: cache[id].at, limits: lim[id] }]));
+      return Object.fromEntries(await Promise.all(PAID.map(async (id) => {
+        let mine = null;
+        try { mine = accounts.of(project, id).id; } catch { /* se avisa en Ajustes */ }
+        const all = await Promise.all(accounts.list(id).map(async (a) => {
+          await read(a, maxAge ?? (a.id === mine ? FRESH : 5 * FRESH));
+          const c = cache[keyOf(a)] ?? {};
+          return { id: a.id, name: a.name, opening: accounts.opening(id, a.id), ...c.data, error: c.error ?? null, at: c.at };
+        }));
+        const used = all.find((a) => a.id === mine);
+        return [id, { ...(used ?? { error: 'La cuenta elegida ya no existe.' }), limits: lim[id], accounts: all }];
+      })));
     },
   };
 }

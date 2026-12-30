@@ -372,16 +372,25 @@ function renderJobs() {
 }
 
 /* Consumo */
-let limitTimer;
+let limitTimer, limitsWere;
+const saveLimits = () => api('PUT', '/api/limits', { claude: S.quota.claude.limits, codex: S.quota.codex.limits });
 function setLimit(id, w, v) {
+  limitsWere ??= { claude: { ...S.quota.claude.limits }, codex: { ...S.quota.codex.limits } };
   S.quota[id].limits[w] = v; render();
   clearTimeout(limitTimer);
-  limitTimer = setTimeout(attempt(async () => { await api('PUT', '/api/limits', { claude: S.quota.claude.limits, codex: S.quota.codex.limits }); toast('Topes guardados.'); }), 700);
+  limitTimer = setTimeout(attempt(async () => {
+    const was = limitsWere; limitsWere = null;
+    await saveLimits();
+    toast(v <= 0 ? `Con este tope LinkAIs no usará ${NAMES[id]}.` : 'Topes guardados.', { bad: v <= 0, action: 'Deshacer', run: async () => { for (const x of ['claude', 'codex']) S.quota[x].limits = was[x]; await saveLimits(); render(); } });
+  }), 700);
 }
+const off = (id) => (S.quota[id].windows ?? []).some((w) => S.quota[id].limits[w.id] <= 0);
 const inTime = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m < 60 ? `en ${m} min` : m < 1440 ? `en ${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `en ${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`; };
 const room = (id) => { const w = tightest(id), q = S.quota[id]; return q.blocked || q.error || !w ? null : Math.round(q.limits[w.id] - w.pct); };
 function verdict() {
   const [a, b] = ['claude', 'codex'].map(room);
+  const none = ['claude', 'codex'].filter(off);
+  if (none.length) return `Tienes ${none.map((x) => NAMES[x]).join(' y ')} en 0 %: LinkAIs no ${none.length > 1 ? 'los' : 'lo'} usa.`;
   if (a == null && b == null) return 'No puedo leer la cuota de ninguna de las dos IAs.';
   const out = ['claude', 'codex'].filter((id, i) => ([a, b][i] ?? 0) <= 0), near = ['claude', 'codex'].filter((id, i) => [a, b][i] > 0 && [a, b][i] <= 15);
   if (out.length === 2) return 'Las dos IAs están en tu tope. Los trabajos esperan a que se renueven.';
@@ -391,9 +400,10 @@ function verdict() {
 }
 function tank(id) {
   const q = S.quota[id], left = room(id);
-  const [cls, ic, label] = left == null || left <= 0 ? ['paused', 'bang', left == null ? 'Sin datos' : 'En tu tope'] : left <= 15 ? ['proposed', 'bang', 'Cerca del tope'] : ['ready', 'check', 'Disponible'];
+  const [cls, ic, label] = left == null || left <= 0 ? ['paused', 'bang', left == null ? 'Sin datos' : off(id) ? 'Sin usar' : 'En tu tope'] : left <= 15 ? ['proposed', 'bang', 'Cerca del tope'] : ['ready', 'check', 'Disponible'];
   return h('article', { class: `tank ${id}`, key: id },
-    h('header', {}, h('h2', {}, h('i', { class: 'dot' }), NAMES[id]), h('span', { class: `chip ${cls}` }, icon(ic), label)),
+    h('header', {}, h('h2', {}, h('i', { class: 'dot' }), NAMES[id], q.accounts?.length > 1 && h('small', {}, q.name ?? '')), h('span', { class: `chip ${cls}` }, icon(ic), label)),
+    off(id) && h('p', { class: 'bad' }, `Has reservado toda la cuota, así que LinkAIs nunca usa ${NAMES[id]}. Mueve la barra para dejarle una parte.`),
     (q.error || q.blocked) && h('p', { class: 'bad' }, q.blocked ?? q.error),
     (q.windows ?? []).map((w) => {
       const lim = q.limits[w.id], rest = Math.round(lim - w.pct), L = showLeft(), span = w.id === 'week' ? 'de la semana' : `de las ${w.label}`;
@@ -409,7 +419,7 @@ const readAgo = () => { const at = Math.min(...['claude', 'codex'].map((id) => S
 async function refreshQuota() {
   S.reading = true; render();
   try {
-    S.quota = await api('POST', '/api/quota/refresh');
+    S.quota = await api('POST', '/api/quota/refresh', { project: S.id });
     const bad = ['claude', 'codex'].filter((id) => S.quota[id].error);
     toast(bad.length ? `No he podido leer la cuota de ${bad.map((id) => NAMES[id]).join(' y ')}.` : 'Cuota actualizada.', { bad: bad.length > 0 });
   } catch (e) { toast(e.message, { bad: true }); } finally { S.reading = false; render(); }
@@ -468,13 +478,14 @@ let settingsFor = null;
 const field = (label, hint, input) => h('label', { class: 'field' }, h('span', {}, label), hint && h('small', {}, hint), input);
 const sw = (name, checked, label, hint, onchange) => h('label', { class: 'switch' }, h('span', {}, label, hint && h('small', {}, hint)), h('input', { type: 'checkbox', role: 'switch', name, id: `sw-${name}`, checked, onchange }));
 function renderSettings() {
-  if (!S.data || !S.models || !S.links) return morphKids(inner('settings'), skeleton());
+  if (!S.data || !S.models || !S.links || !S.quota) return morphKids(inner('settings'), skeleton());
   const theme = document.documentElement.dataset.theme ?? 'auto';
   const p = S.data.project;
   if (settingsFor !== p.id) { settingsFor = p.id; inner('settings').querySelector('#sform')?.remove(); }
   morphKids(inner('settings'), [
     h('div', { class: 'title', key: 't' }, h('h1', {}, 'Ajustes')),
     inner('settings').querySelector('#sform') ? h('form', { key: 'sform' }) : settingsForm(p),
+    accountsPanel(),
     h('section', { class: 'panel', key: 'mem' }, h('h2', {}, 'Memoria del proyecto'), h('p', { class: 'mute' }, 'Decisiones que Claude y Codex tienen siempre presentes. Se apuntan solas cuando decides algo en la conversación.'),
       p.memory.length > 0 && h('ul', { class: 'mem' }, p.memory.map((m) => h('li', { key: `m${m.id}`, 'data-flip': true }, h('span', {}, m.text), h('button', { class: 'round small', 'aria-label': `Olvidar: ${m.text}`, title: 'Olvidar', onclick: attempt(async () => { await api('POST', `/api/projects/${p.id}/forget`, { id: m.id }); await loadState(); toast('Olvidado.', { action: 'Deshacer', run: async () => { await api('POST', `/api/projects/${p.id}/memory`, { text: m.text }); await loadState(); } }); }) }, icon('close'))))),
       h('form', { class: 'addmem', key: 'add', onsubmit: attempt(async (e) => { e.preventDefault(); const el = $('mem-in'); await api('POST', `/api/projects/${p.id}/memory`, { text: el.value }); el.value = ''; await loadState(); }) }, h('input', { id: 'mem-in', maxlength: 300, required: true, 'aria-label': 'Nueva decisión', placeholder: 'Por ejemplo: usamos SQLite', autocomplete: 'off' }), h('button', { class: 'btn quiet' }, icon('plus'), h('span', {}, 'Apuntar')))),
@@ -491,8 +502,27 @@ function renderSettings() {
     h('section', { class: 'panel', key: 'out' }, h('h2', {}, 'Quitar de la lista'), h('p', { class: 'mute' }, 'Los archivos y el historial se conservan. Si vuelves a añadir la carpeta, todo sigue ahí.'), btn('Quitar proyecto', 'trash', () => archive(S.projects.find((x) => x.id === S.id)), { cls: 'quiet danger' })),
   ]);
 }
+/* Cuentas: cada una con su sesión. Se conectan delante del ordenador, en una ventana del programa oficial. */
+function newAccount(provider) {
+  dialog('', formOf(async (f) => { await api('POST', '/api/accounts', { provider, name: f.get('name') }); toast('Inicia sesión en la ventana que se ha abierto.'); await loadQuota(); },
+    h('h2', {}, `Otra cuenta de ${NAMES[provider]}`), h('p', {}, `Se abrirá una ventana de ${NAMES[provider]} para que inicies sesión. LinkAIs no ve tu contraseña. Si el navegador entra solo en la cuenta que ya usas, cambia de cuenta ahí antes de aceptar.`),
+    field('Nombre', 'Para reconocerla, por ejemplo Trabajo o Personal.', h('input', { name: 'name', required: true, maxlength: 30, autocomplete: 'off' })),
+    h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('open'), h('span', {}, 'Iniciar sesión')), cancel())));
+}
+function accountsPanel() {
+  return h('section', { class: 'panel', key: 'acc' }, h('h2', {}, 'Cuentas'), h('p', { class: 'mute' }, AWAY ? 'Se añaden y se quitan en tu ordenador.' : 'Puedes tener varias cuentas de cada IA, por ejemplo la personal y la del trabajo. En cada proyecto eliges cuál usa, y LinkAIs no salta de una a otra por su cuenta.'),
+    ['claude', 'codex'].map((id) => h('div', { class: 'accounts', key: id }, h('h3', {}, h('i', { class: `dot ${id}` }), NAMES[id]),
+      h('ul', { class: 'mem' }, (S.quota[id].accounts ?? []).map((a) => {
+        const w = (a.windows ?? []).map((x) => `${asShown(x.pct)} % ${showLeft() ? 'libre' : 'gastado'} (${x.label.toLowerCase()})`).join(' · ');
+        return h('li', { key: a.id }, h('span', {}, h('b', {}, a.name), h('small', { class: a.error && !a.opening ? 'bad' : '' }, a.opening ? 'Termina de iniciar sesión en la ventana abierta' : a.error ? 'Sin sesión o sin respuesta' : w || 'Conectada')),
+          !AWAY && !a.opening && (a.error || a.id !== 'main') && btn(a.error ? 'Iniciar sesión' : 'Cambiar sesión', 'open', async () => { await api('POST', '/api/accounts/login', { provider: id, id: a.id }); toast('Inicia sesión en la ventana que se ha abierto.'); await loadQuota(); }, { cls: 'quiet', key: `in${id}${a.id}` }),
+          !AWAY && !a.opening && a.id !== 'main' && h('button', { type: 'button', class: 'round small', 'aria-label': `Quitar la cuenta ${a.name}`, title: 'Quitar', onclick: () => confirmDialog('Quitar cuenta', `Se borra de este ordenador la sesión de «${a.name}». Tu cuenta de ${NAMES[id]} no cambia.`, () => api('POST', '/api/accounts/remove', { provider: id, id: a.id })) }, icon('trash')));
+      })),
+      !AWAY && h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => newAccount(id) }, icon('plus'), h('span', {}, `Añadir cuenta de ${NAMES[id]}`))))));
+}
 function settingsForm(p) {
   const s = p.settings;
+  const many = ['claude', 'codex'].filter((id) => S.quota[id].accounts?.length > 1 || s.accounts?.[id] !== 'main');
   const sel = h('select', { name: 'model', id: 's-model' });
   const fill = (who) => { sel.replaceChildren(...S.models[who].map((m) => h('option', { value: m.id, selected: m.id === s.coordinatorModel || (m.isDefault && who !== s.coordinator) }, m.id))); };
   fill(s.coordinator);
@@ -506,11 +536,13 @@ function settingsForm(p) {
     const f = new FormData(e.target);
     save.disabled = true; msg.textContent = '';
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), connections: f.getAll('link'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') } });
+      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), connections: f.getAll('link'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
+      if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
     } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
   } }, h('h2', {}, p.name), h('p', { class: 'mute' }, p.path),
   h('div', { class: 'two' }, field('Quién coordina', 'Lee el proyecto y propone el reparto.', h('select', { name: 'coordinator', id: 's-lead', onchange: (e) => fill(e.target.value) }, ['claude', 'codex'].map((id) => h('option', { value: id, selected: id === s.coordinator }, NAMES[id])))), field('Con qué modelo', 'Los más capaces gastan más.', sel)),
+  many.length > 0 && h('div', { class: 'two' }, many.map((id) => field(`Cuenta de ${NAMES[id]}`, 'La que usa este proyecto.', h('select', { name: `acc-${id}`, id: `s-acc-${id}` }, [...(S.quota[id].accounts ?? []), ...((S.quota[id].accounts ?? []).some((a) => a.id === (s.accounts?.[id] ?? 'main')) ? [] : [{ id: s.accounts[id], name: 'Ya no existe: elige otra' }])].map((a) => h('option', { value: a.id, selected: a.id === (s.accounts?.[id] ?? 'main') }, a.name)))))),
   h('div', { class: 'two' }, field('Tokens de Claude por semana', '0 = sin tope propio.', n('tc', s.weeklyTokens.claude, 0, 1e9)), field('Tokens de Codex por semana', '0 = sin tope propio.', n('tx', s.weeklyTokens.codex, 0, 1e9))),
   h('p', { class: 'mute' }, 'Se comprueba antes de cada llamada: la que esté en marcha puede pasarse.'),
   h('div', { class: 'two' }, field('Máximo de tareas por plan', null, n('maxTasks', s.maxTasks, 1, 20)), sw('second', s.secondOpinion, 'Segunda opinión', 'La otra IA repasa cada plan.')),
@@ -519,7 +551,7 @@ function settingsForm(p) {
   h('ul', { class: 'links' }, h('li', {}, sw('web', s.web, 'Buscar en internet', 'Para documentación y datos recientes. Las dos IAs, también al planificar.')),
     [...S.links, ...s.connections.filter((c) => !S.links.some((l) => l.name === c)).map((name) => ({ name, gone: true }))].map((l) => { const el = sw(`link-${l.name}`, s.connections.includes(l.name), l.name, l.gone ? 'Ya no la encuentro en Claude ni en Codex.' : `En ${l.from.map((x) => NAMES[x] ?? 'el proyecto').join(' y ')}${l.kind === 'http' ? ` · ${l.where}` : ' · en este ordenador'}`); const i = el.querySelector('input'); i.name = 'link'; i.value = l.name; return h('li', {}, el); })),
   h('h2', {}, 'Privacidad'), h('p', { class: 'mute' }, 'Quién puede recibir los archivos y mensajes de este proyecto. Si es de tu empresa, deja solo la IA que tenga autorizada.'),
-  h('div', { class: 'two' }, sw('see-claude', s.allow.claude, 'Claude', 'Anthropic, con tu plan Pro.'), sw('see-codex', s.allow.codex, 'Codex', 'OpenAI, con tu plan Business.')), msg, h('div', { class: 'btns' }, save));
+  h('div', { class: 'two' }, sw('see-claude', s.allow.claude, 'Claude', 'Anthropic, con tu suscripción.'), sw('see-codex', s.allow.codex, 'Codex', 'OpenAI, con tu suscripción.')), msg, h('div', { class: 'btns' }, save));
 }
 
 /* Ventanas */
@@ -665,7 +697,8 @@ function go({ id = S.id, tab = S.tab }) {
     if (!S.offline) attempt(() => loadState(true).catch((e) => { if (!AWAY || !e.away) throw e; lose(); }))();
     else if (!S.data) { S.data = { project: { ...S.projects.find((p) => p.id === id), settings: { allow: {}, weeklyTokens: {}, connections: [] }, memory: [] }, messages: [], runs: [], spent: [], usage: [] }; render(true); }
   }
-  if (tab === 'usage') { loadUse(); loadQuota(); loadLocal(); }
+  if (tab === 'usage') { loadUse(); loadLocal(); }
+  if (tab === 'usage' || tab === 'settings' || (newId && S.quota)) loadQuota();
   if (tab === 'jobs') loadRecord();
   if (id && !S.links) api('GET', `/api/projects/${id}/connections`).then((l) => { if (id === S.id) { S.links = l; render(); } }, () => { if (id === S.id) { S.links = []; render(); } });
   if (tab === 'settings' && !S.models) attempt(async () => { S.models = await api('GET', '/api/models'); render(); })();
@@ -691,7 +724,12 @@ async function loadState(bottom) {
   if (my !== seq || id !== S.id) return;
   S.data = d; render(bottom);
 }
-const loadQuota = async () => { S.quota = await api('GET', '/api/quota').catch(() => S.quota); render(); };
+let quotaSeq = 0;
+const loadQuota = async () => {
+  const my = ++quotaSeq, d = await api('GET', `/api/quota?project=${S.id ?? ''}`).catch(() => null);
+  if (d && my === quotaSeq && !limitsWere) S.quota = d;
+  render();
+};
 async function loadLocal() {
   try { S.local = await api('GET', '/api/local'); } catch (e) {
     if (e.status === 404 && !S.stale) { S.stale = true; toast('La plataforma se ha actualizado. Cierra su ventana y ábrela otra vez para usar lo nuevo.', { bad: true }); }
@@ -757,6 +795,7 @@ function onEvent(ev) {
   if (e.type === 'ping') return;
   if (e.type === 'version') return update(e.v);
   if (e.type === 'restart') { renewing = Date.now(); return; }
+  if (e.type === 'accounts') { settingsFor = null; return loadQuota(); }
   if (e.type === 'phones') { if (!AWAY) phone.load(); return; }
   if (e.type === 'phone') { toast('Móvil vinculado.'); return phone.load(); }
   if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);

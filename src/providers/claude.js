@@ -16,6 +16,7 @@ function bin() {
   if (!found) throw new Error('No encuentro Claude Code. Instálalo, inicia sesión y vuelve a abrir LinkAIs.');
   return found;
 }
+const envOf = (account) => (account?.home ? { CLAUDE_CONFIG_DIR: account.home } : {});
 const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
 
 // Claude no tiene sandbox en Windows: fuera de esta lista solo pasan los comandos que Claude Code considera de solo lectura.
@@ -25,8 +26,9 @@ const COMMANDS = ['npm test *', 'npm test', 'npm run *', 'npm ci', 'npm install 
 export const claude = {
   id: 'claude',
   models: async () => CLAUDE_MODELS,
+  login: (account) => ({ cmd: bin(), args: ['auth', 'login'], env: envOf(account) }),
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, account, onEvent = () => {}, signal }) {
     const tools = ['Read', 'Glob', 'Grep'];
     if (mode === 'write') tools.push('Edit', 'Write', 'Bash');
     if (subagents) tools.push('Agent');
@@ -45,7 +47,7 @@ export const claude = {
     if (mcpFile) { fs.writeFileSync(mcpFile, JSON.stringify(claudeConfig(connections)), { mode: 0o600 }); args.push('--mcp-config', mcpFile); }
     let result;
     const { code, stderr } = await runJsonl(bin(), args, {
-      cwd, input: prompt, signal,
+      cwd, input: prompt, signal, env: envOf(account),
       onJson(m) {
         if (m.type === 'assistant') {
           for (const b of m.message?.content ?? []) {
@@ -82,8 +84,9 @@ export const claude = {
     return { text: result.result ?? '', json: result.structured_output, usage };
   },
 
-  async quota() {
+  async quota(account) {
     const res = await ask(bin(), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence'], {
+      env: envOf(account),
       first: [
         { type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } },
         { type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage' } },

@@ -5,7 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { runJsonl, ask, killTree } from '../proc.js';
 import { codexConfig } from '../connections.js';
 
-const rpc = (method, params = {}) => ask('codex', ['app-server'], {
+const envOf = (account) => (account?.home ? { CODEX_HOME: account.home } : {});
+/** El ejecutable, para abrirlo en una ventana aparte. */
+const bin = () => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'codex.exe')).find((p) => fs.existsSync(p));
+
+const rpc = (method, params = {}, account) => ask('codex', ['app-server'], {
+  env: envOf(account),
   first: [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'aiplatform', version: '0.1.0' } } }],
   onMessage(m, send) {
     if (m.id === 1) { send({ method: 'initialized' }); send({ id: 2, method, params }); }
@@ -13,20 +18,28 @@ const rpc = (method, params = {}) => ask('codex', ['app-server'], {
   },
 });
 
-let modelCache;
+const modelCache = new Map();
 export const codex = {
   id: 'codex',
-  async models() {
-    if (modelCache) return modelCache;
-    const r = await rpc('model/list');
-    modelCache = r.data.map((m) => ({
+  login: (account) => {
+    const cmd = bin();
+    if (!cmd) throw new Error('No encuentro Codex. Instálalo y vuelve a abrir LinkAIs.');
+    return { cmd, args: ['login'], env: envOf(account) };
+  },
+  /** Cada cuenta puede tener modelos distintos. */
+  async models(account) {
+    const key = account?.id ?? 'main';
+    if (modelCache.has(key)) return modelCache.get(key);
+    const r = await rpc('model/list', {}, account);
+    const models = r.data.map((m) => ({
       id: m.id, isDefault: m.isDefault, hint: (m.description ?? '').slice(0, 120),
       efforts: (m.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort).filter((e) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(e)),
     }));
-    return modelCache;
+    modelCache.set(key, models);
+    return models;
   },
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], account, onEvent = () => {}, signal }) {
     // Sin la configuración personal: no arrastra tus MCP ni gasta su contexto.
     const args = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-c', 'approval_policy="never"',
       '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-C', cwd, subagents ? '--subagents' : '--no-subagents'];
@@ -49,7 +62,7 @@ export const codex = {
     const usage = { model, fresh: 0, cached: 0, output: 0 };
     try {
       const { code, stderr } = await runJsonl('codex', [...args, '-'], {
-        cwd, input: prompt, signal, env: mcp.env,
+        cwd, input: prompt, signal, env: { ...mcp.env, ...envOf(account) },
         onJson(m, child) {
           const it = m.item;
           if (m.type === 'turn.started') onEvent({ kind: 'tool', text: 'Pensando…' });
@@ -81,8 +94,8 @@ export const codex = {
     } finally { if (schemaFile) fs.rmSync(schemaFile, { force: true }); }
   },
 
-  async quota() {
-    const r = await rpc('account/rateLimits/read');
+  async quota(account) {
+    const r = await rpc('account/rateLimits/read', {}, account);
     const rl = r.rateLimits;
     const windows = [rl.primary, rl.secondary].filter(Boolean).map((w) => {
       const week = w.windowDurationMins >= 1440;

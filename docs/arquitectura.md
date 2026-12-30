@@ -23,7 +23,7 @@ En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
-Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Un trabajo en pausa no impide empezar otro.
+Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Un trabajo en pausa no impide empezar otro. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
 
 ## Quién hace qué
 
@@ -42,8 +42,16 @@ El coordinador decide con estas reglas y con los resultados reales de todos tus 
 - **Por plan:** 80 % por defecto en la ventana corta y en la semanal de cada IA. Se lee de tu cuenta, así que incluye lo que gastas fuera de LinkAIs. Se comprueba antes de cada llamada y cada 45 segundos mientras trabaja.
 - **Por proyecto:** tokens por IA en 7 días, sin contar caché. Desactivado por defecto. También se comprueba antes de cada llamada y cada 45 segundos, pero una llamada solo suma sus tokens al terminar, así que puede pasarse.
 - **Si un modelo está saturado:** se prueba una segunda vez y se pasa a otro modelo de la misma IA o, si no queda ninguno, a la otra IA.
-- **Al llegar al tope:** la tarea que aún no ha empezado pasa a la otra IA. Si el tope llega a mitad de una tarea, o ninguna está disponible, el trabajo se pausa.
+- **Al llegar al tope:** la tarea que aún no ha empezado pasa a la otra IA. Si el tope llega a mitad, la otra sigue desde lo que ya estaba hecho. Si ninguna está disponible, el trabajo se pausa.
 - **Si no se puede leer la cuota:** se acepta una lectura de hasta 15 minutos. Si es más antigua, esa IA no se usa.
+
+## Varias cuentas
+
+De cada IA puedes conectar hasta seis cuentas en Ajustes, y cada proyecto usa la que elijas. La principal es la que ya tienes en el ordenador; las demás guardan su sesión en `~/.aiplatform/cuentas`, en una carpeta propia (`CLAUDE_CONFIG_DIR` y `CODEX_HOME`). El inicio de sesión lo hace el programa oficial en su ventana: LinkAIs no ve la contraseña.
+
+- LinkAIs nunca pasa un proyecto de una cuenta a otra, tampoco al llegar al tope. Así no mezcla lo personal con lo del trabajo ni esquiva los límites de cada plan.
+- Los topes son los mismos para todas las cuentas de una IA; el uso se lee de cada una.
+- Solo se añaden y se quitan en el ordenador. Una cuenta que usa algún proyecto no se puede quitar.
 
 ## Pantallas
 
@@ -81,6 +89,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/orchestrator.js` | Planes, ejecución, revisión, pausas e integración |
 | `src/prompts.js` | Instrucciones para las IAs y formato de sus respuestas |
 | `src/providers/` | Cómo se llama a Claude, a Codex y a Ollama |
+| `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
 | `src/search.js` | Búsqueda por significado en el código |
@@ -95,7 +104,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 
 ### Datos
 
-En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda), `inbox` (mensajes del móvil) y `kv` (topes, tutorial y móviles vinculados).
+En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y las sesiones de las cuentas añadidas (`cuentas/`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda), `inbox` (mensajes del móvil) y `kv` (topes, cuentas, tutorial y móviles vinculados).
 
 ## Carpetas sin git
 
@@ -124,6 +133,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 - Las conexiones empiezan apagadas. Solo las recibe la tarea que las nombra en un plan aprobado; quien planifica o revisa no las tiene.
 - LinkAIs guarda los nombres de las conexiones, no sus claves. Para Claude, las claves pasan por un archivo temporal que se borra al terminar la tarea.
 - Las claves de API de Anthropic y OpenAI del entorno se quitan antes de lanzar las IAs.
+- Los commits de las copias de trabajo no pasan por los ganchos de git ni por la firma del proyecto. La integración en tu rama sí.
 - **Claude no tiene sandbox en Windows.** Está limitado a una lista de comandos, pero `npm run`, `npm install` y las pruebas ejecutan código del proyecto sin aislar.
 - **Lo que una conexión cambie fuera del proyecto no se deshace** al descartar el trabajo.
 

@@ -20,6 +20,8 @@ export const DEFAULT_PROJECT_SETTINGS = {
   secondOpinion: true,
   // Qué IAs pueden recibir archivos y mensajes de este proyecto.
   allow: { claude: true, codex: true },
+  // Qué cuenta de cada IA usa el proyecto.
+  accounts: { claude: 'main', codex: 'main' },
   // Nombres de servidores MCP que los planes pueden usar, y búsqueda en internet.
   connections: [],
   web: false,

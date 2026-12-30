@@ -18,7 +18,7 @@ async function call(cwd, args, input, onOut) {
     return stdout.replace(/\s+$/, '');
   } catch (e) {
     if (e.code === 'ENOENT') throw new Error(fs.existsSync(cwd) ? 'No encuentro git en este ordenador.' : `La carpeta ya no existe: ${cwd}`);
-    throw new Error(`git ${args.find((a) => !a.startsWith('-'))}: ${(e.stderr || e.stdout || e.message).trim()}`);
+    throw new Error(`git ${args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c')}: ${(e.stderr || e.stdout || e.message).trim()}`);
   }
 }
 
@@ -37,7 +37,7 @@ export async function prepareRepo(dir, gitdir, onStep) {
     await git(dir, 'init', '-b', 'main');
     fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n.env\n.env.*\n.venv/\n__pycache__/\ndist/\n');
     await git(dir, 'add', '.gitignore');
-    await git(dir, 'commit', '-m', 'Inicio del proyecto');
+    await git(dir, ...(await author(dir)), 'commit', '-m', 'Inicio del proyecto');
   }
   return null;
 }
@@ -194,13 +194,17 @@ export async function addWorktree(repo, dir, branch, onStep = () => {}) {
   return { base, sha };
 }
 
+/** Sin nombre y correo git no guarda nada: en un ordenador nuevo firma LinkAIs. */
+const author = async (dir) => ((await git(dir, 'config', 'user.email').catch(() => '')) ? [] : ['-c', 'user.name=LinkAIs', '-c', 'user.email=linkais@localhost']);
+
 export async function commitAll(wt, message) {
   const h = await readHeavy(wt);
   const changed = h ? Object.keys(h.files).filter((f) => { const now = stat(path.join(wt, f)); return now && !same(now, h.files[f].to); }) : [];
   if (changed.length) await pathspec(wt, ['add', '-f'], changed);
   await git(wt, 'add', '-A');
   if (!(await git(wt, 'status', '--porcelain'))) return null;
-  await git(wt, 'commit', '-m', message);
+  // Son commits de una copia de trabajo: los ganchos y la firma del proyecto no están preparados para ella y la pararían.
+  await git(wt, ...(await author(wt)), '-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', message);
   return git(wt, 'rev-parse', 'HEAD');
 }
 
@@ -242,7 +246,7 @@ export async function mergeRun(repo, run) {
       if (mine.length) throw new Error(`Has cambiado ${mine.map((f) => `«${f}»`).slice(0, 5).join(', ')} mientras las IAs trabajaban en ${mine.length === 1 ? 'él' : 'ellos'}.`);
       for (const f of news) if (stat(path.join(repo, f))) { const a = path.join(repo, f), b = path.join(safe, f); move(a, b); moved.push([a, b]); }
     }
-    await git(repo, 'merge', '--no-ff', '-m', `Integra: ${run.title}`, run.branch);
+    await git(repo, ...(await author(repo)), 'merge', '--no-ff', '-m', `Integra: ${run.title}`, run.branch);
   } catch (e) {
     await git(repo, 'merge', '--abort').catch(() => {});
     back();

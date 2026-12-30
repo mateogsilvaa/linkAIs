@@ -45,10 +45,17 @@ export const loads = (main) => new Promise((ok) => {
 
 /** Mantiene el motor en marcha y lo vuelve a abrir cuando se cierra para actualizarse. */
 export function supervise(main) {
-  let child;
+  let child, falls = [];
   const run = () => {
+    const born = Date.now();
     child = fork(main, ['--motor'], { stdio: 'inherit', windowsHide: true });
-    child.on('exit', (code) => { if (code === RESTART) run(); else process.exit(code ?? 1); });
+    child.on('exit', (code) => {
+      if (code === RESTART) return run();
+      // Si falla ya en marcha se vuelve a abrir solo; si no llega a arrancar o falla sin parar, se avisa.
+      falls = [...falls.filter((t) => born - t < 10 * 60_000), born];
+      if (code && Date.now() - born > 10_000 && falls.length <= 3) { console.error(`El motor ha fallado (código ${code}). Lo vuelvo a abrir.`); return run(); }
+      process.exit(code ?? 1);
+    });
   };
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill(s));
   run();

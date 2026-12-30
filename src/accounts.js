@@ -1,0 +1,73 @@
+// Varias cuentas de la misma IA. Cada una es una carpeta con su propia sesión, que gestiona el programa oficial:
+// LinkAIs nunca ve la contraseña. La principal es la que ya usas en este ordenador.
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { agentEnv } from './config.js';
+
+export const MAIN = 'main';
+export const PAID = ['claude', 'codex'];
+const NAMES = { claude: 'Claude', codex: 'Codex' };
+
+/** Abre una ventana con el inicio de sesión oficial y espera a que se cierre. */
+const openLogin = (title, { cmd, args, env }) => new Promise((ok) => {
+  const q = (s) => `"${s}"`;
+  const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start ${q(title)} /wait ${q(cmd)} ${args.join(' ')}"`],
+    { env: { ...agentEnv(), ...env }, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' });
+  child.on('error', () => ok()); child.on('close', () => ok());
+});
+
+export function createAccounts({ db, providers, home, onChange = () => {}, login = openLogin }) {
+  const extra = (p) => (db.kv('accounts') ?? {})[p] ?? [];
+  const save = (p, list) => db.setKv('accounts', { ...db.kv('accounts'), [p]: list });
+  const dir = (p, id) => path.join(home, 'cuentas', `${p}-${id}`);
+  const list = (p) => [{ id: MAIN, name: 'Principal' }, ...extra(p)].map((a) => ({ ...a, provider: p, home: a.id === MAIN ? null : dir(p, a.id) }));
+  const get = (p, id) => list(p).find((a) => a.id === id);
+  const opening = new Set();
+  const must = (p, id) => { const a = PAID.includes(p) && get(p, id); if (!a) throw new Error('Esa cuenta no existe.'); return a; };
+  const chosen = (project, p) => project?.settings.accounts?.[p] ?? MAIN;
+
+  function connect(p, id) {
+    const a = must(p, id), key = `${p}:${id}`;
+    if (opening.has(key)) throw new Error('Ya hay una ventana abierta para iniciar sesión en esa cuenta.');
+    if (!providers[p].login) throw new Error('No se puede iniciar sesión desde aquí.');
+    const how = providers[p].login(a);
+    if (a.home) fs.mkdirSync(a.home, { recursive: true });
+    opening.add(key);
+    void login(`${NAMES[p]} - ${a.name}`.replace(/[^\p{L}\p{N} .-]/gu, ''), how).finally(() => { opening.delete(key); onChange(a); });
+  }
+
+  return {
+    list, connect,
+    /** La cuenta que usa un proyecto. Nunca se cambia por otra: podría ser la del trabajo. */
+    of(project, p) {
+      if (!PAID.includes(p)) return null;
+      const a = get(p, chosen(project, p));
+      if (!a) throw new Error(`La cuenta de ${NAMES[p]} de este proyecto ya no existe. Elige otra en Ajustes.`);
+      return a;
+    },
+    exists: (p, id) => !!get(p, id),
+    opening: (p, id) => opening.has(`${p}:${id}`),
+    add(p, name) {
+      if (!PAID.includes(p)) throw new Error('Esa IA no existe.');
+      if (list(p).length >= 6) throw new Error(`Ya tienes seis cuentas de ${NAMES[p]}.`);
+      if (list(p).some((a) => a.name.toLowerCase() === name.toLowerCase())) throw new Error('Ya hay una cuenta con ese nombre.');
+      const id = randomUUID().slice(0, 8);
+      save(p, [...extra(p), { id, name }]);
+      try { connect(p, id); } catch (e) { save(p, extra(p).filter((a) => a.id !== id)); throw e; }
+      return id;
+    },
+    /** Borra la sesión guardada en este ordenador. La cuenta en sí no cambia. */
+    remove(p, id) {
+      const a = must(p, id);
+      if (id === MAIN) throw new Error('La cuenta principal no se puede quitar.');
+      if (opening.has(`${p}:${id}`)) throw new Error('Cierra antes la ventana de inicio de sesión.');
+      const used = db.all('SELECT id FROM projects WHERE archived=0').map((x) => db.project(x.id)).filter((x) => chosen(x, p) === id);
+      if (used.length) throw new Error(`La usa «${used[0].name}»${used.length > 1 ? ` y ${used.length - 1} más` : ''}. Elige antes otra cuenta en sus Ajustes.`);
+      fs.rmSync(a.home, { recursive: true, force: true, maxRetries: 3 });
+      save(p, extra(p).filter((x) => x.id !== id));
+      onChange(a);
+    },
+  };
+}
