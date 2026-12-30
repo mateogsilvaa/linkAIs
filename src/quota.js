@@ -33,9 +33,9 @@ export function createQuota({ db, providers, now = Date.now }) {
   }
   return {
     blockedReason,
-    async snapshot() {
+    async snapshot(maxAge) {
       const ids = ['claude', 'codex'];
-      await Promise.all(ids.map((id) => read(id)));
+      await Promise.all(ids.map((id) => read(id, maxAge)));
       const lim = db.limits();
       return Object.fromEntries(ids.map((id) => [id, { ...cache[id].data, error: cache[id].error, at: cache[id].at, limits: lim[id] }]));
     },

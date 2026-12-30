@@ -156,11 +156,62 @@ test('planes no válidos: ciclos, exceso de tareas y modelos inventados', async 
   assert.deepEqual([r.provider, r.model, r.effort], ['codex', 'cx', '']);
 });
 
-test('no acepta carpetas con contenido sin git ni peticiones de otras webs', async (t) => {
+test('carpeta local sin git: trabaja, integra y no deja nada suyo dentro', async (t) => {
+  const x = await setup(t, { onWrite: (o) => fs.writeFileSync(path.join(o.cwd, 'a.txt'), 'de la IA\r\n') });
+  const d = path.join(x.root, 'local [1]');
+  fs.mkdirSync(path.join(d, 'node_modules'), { recursive: true }); fs.mkdirSync(path.join(d, 'datos'));
+  fs.writeFileSync(path.join(d, 'a.txt'), 'antes\r\n'); fs.writeFileSync(path.join(d, '.env'), 'CLAVE=1');
+  fs.writeFileSync(path.join(d, 'node_modules', 'x.js'), ''); fs.writeFileSync(path.join(d, 'datos', 'grande.bin'), Buffer.alloc(21e6));
+  const { id } = await x.api('POST', '/api/projects', { name: 'L', path: d });
+  const state = () => x.api('GET', `/api/projects/${id}`);
+  assert.equal((await state()).project.local, true);
+  assert.match((await state()).messages[0].text, /un archivo/);
+  const work = async () => {
+    await x.api('POST', `/api/projects/${id}/messages`, { text: 'haz algo' });
+    await until(async () => !(await state()).chatting, 'chat');
+    const run = (await state()).runs[0];
+    await x.api('POST', `/api/runs/${run.id}/approve`);
+    return until(async () => { const r = (await state()).runs[0]; return ['ready', 'paused'].includes(r.status) && r; }, 'listo');
+  };
+  fs.writeFileSync(path.join(d, 'mio.txt'), 'escrito a mano');
+  const run = await work();
+  assert.equal(run.status, 'ready', run.error);
+  assert.deepEqual(fs.readdirSync(run.worktree).sort(), ['.git', 'a.txt', 'mio.txt']);
+  assert.match(x.calls.find((c) => c.mode === 'write').prompt, /datos.*carpeta original/);
+  assert.equal(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'antes\r\n');
+  fs.writeFileSync(path.join(d, 'mio.txt'), 'cambiado mientras tanto');
+  await x.api('POST', `/api/runs/${run.id}/merge`);
+  assert.equal(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'de la IA\r\n');
+  assert.equal(fs.readFileSync(path.join(d, 'mio.txt'), 'utf8'), 'cambiado mientras tanto');
+  assert.deepEqual(fs.readdirSync(d).sort(), ['.env', 'a.txt', 'datos', 'mio.txt', 'node_modules']);
+});
+
+test('carpeta local: un archivo tuyo que no se copió nunca se pisa', async (t) => {
+  const x = await setup(t, { onWrite: (o) => fs.writeFileSync(path.join(o.cwd, 'grande.bin'), 'nuevo') });
+  const d = path.join(x.root, 'local'); fs.mkdirSync(d);
+  fs.writeFileSync(path.join(d, 'a.txt'), 'x'); fs.writeFileSync(path.join(d, 'grande.bin'), Buffer.alloc(21e6));
+  const { id } = await x.api('POST', '/api/projects', { name: 'L', path: d });
+  const last = async () => (await x.api('GET', `/api/projects/${id}`));
+  await x.api('POST', `/api/projects/${id}/messages`, { text: 'haz algo' });
+  await until(async () => !(await last()).chatting, 'chat');
+  const run = (await last()).runs[0];
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  await until(async () => (await last()).runs[0].status === 'ready', 'listo');
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /queda como estaba/);
+  assert.equal(fs.statSync(path.join(d, 'grande.bin')).size, 21e6);
+});
+
+test('actualizar la cuota la vuelve a leer al momento', async (t) => {
   const x = await setup(t);
-  const d = path.join(x.root, 'otra');
-  fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'a'), '');
-  await assert.rejects(x.api('POST', '/api/projects', { name: 'O', path: d }), /git init/);
+  const pct = async (m, u) => (await x.api(m, u)).codex.windows[0].pct;
+  assert.equal(await pct('GET', '/api/quota'), 10);
+  x.pct.codex = 55;
+  assert.equal(await pct('GET', '/api/quota'), 10);
+  assert.equal(await pct('POST', '/api/quota/refresh'), 55);
+});
+
+test('no acepta peticiones de otras webs', async (t) => {
+  const x = await setup(t);
   assert.equal((await fetch(`${x.base}/api/projects`, { headers: { origin: 'http://malo.example' } })).status, 403);
   assert.equal((await fetch(`${x.base}/api/projects`, { method: 'POST', body: '{}' })).status, 415);
   const code = await new Promise((r) => http.get({ port: new URL(x.base).port, host: '127.0.0.1', path: '/api/projects', headers: { host: 'malo.example' } }, (q) => { q.resume(); r(q.statusCode); }));

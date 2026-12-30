@@ -70,6 +70,10 @@ const told = {};
 function tell(k, v) { if (window.ipc && told[k] !== v) { told[k] = v; window.ipc.postMessage(`${k}:${v}`); } }
 
 /* Barra superior */
+/** La cuota se puede leer como lo que queda o como lo gastado. Los topes se guardan siempre como gasto. */
+const showLeft = () => store.get('quota', 'left') === 'left';
+const flipPct = (pct) => (showLeft() ? 100 - Math.min(100, pct) : pct);
+const asShown = (pct) => Math.round(flipPct(pct));
 const tightest = (id) => { const q = S.quota?.[id]; return q?.windows?.length ? [...q.windows].sort((a, b) => (q.limits[a.id] - a.pct) - (q.limits[b.id] - b.pct))[0] : null; };
 function renderNav() {
   const p = S.projects?.find((x) => x.id === S.id);
@@ -86,9 +90,9 @@ function renderNav() {
   morphKids($('tools'), [
     h('div', { class: 'gauges', key: 'g' }, ['claude', 'codex'].map((id) => {
       const w = tightest(id);
-      return h('button', { class: `gauge ${id}`, key: id, onclick: () => go({ tab: 'usage' }), title: w ? `${NAMES[id]}: ${Math.round(w.pct)} % (${w.label.toLowerCase()}). Tu tope: ${S.quota[id].limits[w.id]} %` : S.quota?.[id]?.error ?? 'Leyendo…' },
-        ring(w?.pct ?? 0, w ? S.quota[id].limits[w.id] : null, id),
-        h('span', {}, h('small', {}, NAMES[id]), S.quota ? (w ? roll(w.pct, ' %') : h('b', {}, 'sin datos')) : sk('40px', '15px')));
+      return h('button', { class: `gauge ${id}`, key: id, onclick: () => go({ tab: 'usage' }), title: w ? `${NAMES[id]}: ${showLeft() ? 'queda' : 'gastado'} ${asShown(w.pct)} % (${w.label.toLowerCase()}). ${showLeft() ? 'Reserva' : 'Tu tope'}: ${flipPct(S.quota[id].limits[w.id])} %` : S.quota?.[id]?.error ?? 'Leyendo…' },
+        ring(w ? flipPct(w.pct) : 0, w ? flipPct(S.quota[id].limits[w.id]) : null, id),
+        h('span', {}, h('small', {}, `${NAMES[id]} · ${showLeft() ? 'queda' : 'gastado'}`), S.quota ? (w ? roll(asShown(w.pct), ' %') : h('b', {}, 'sin datos')) : sk('40px', '15px')));
     })),
     h('button', { class: 'round wide-only', key: 'find', 'aria-label': 'Buscar y ejecutar (Ctrl K)', title: 'Buscar y ejecutar (Ctrl K)', onclick: palette }, icon('search')),
     h('button', { class: `round sun ${isDark() ? 'dark' : ''}`, key: 'theme', 'aria-label': isDark() ? 'Usar tema claro' : 'Usar tema oscuro', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); setTheme(isDark() ? 'light' : 'dark', r.left + r.width / 2, r.top + r.height / 2); } },
@@ -368,14 +372,23 @@ function tank(id) {
     h('header', {}, h('h2', {}, h('i', { class: 'dot' }), NAMES[id]), h('span', { class: `chip ${cls}` }, icon(ic), label)),
     (q.error || q.blocked) && h('p', { class: 'bad' }, q.blocked ?? q.error),
     (q.windows ?? []).map((w) => {
-      const lim = q.limits[w.id], rest = Math.round(lim - w.pct);
+      const lim = q.limits[w.id], rest = Math.round(lim - w.pct), L = showLeft(), span = w.id === 'week' ? 'de la semana' : `de las ${w.label}`;
       return h('div', { class: 'win', key: w.id },
-        h('span', { class: 'big' }, roll(w.pct, ' %')),
-        h('div', {}, h('div', { class: 'win-top' }, h('b', {}, w.id === 'week' ? 'de la semana' : `de las ${w.label}`), w.resetsAt && h('span', { title: when(w.resetsAt) }, `Se renueva ${inTime(w.resetsAt)}`)),
-          h('div', { class: 'bar', style: { '--v': Math.min(100, w.pct) / 100, '--lim': lim / 100 } }, h('i'), h('em'),
-            h('input', { type: 'range', min: 0, max: 100, step: 1, value: lim, 'aria-label': `Tope de ${NAMES[id]}, ${w.label}`, 'aria-valuetext': `${lim} %`, oninput: (e) => setLimit(id, w.id, Number(e.target.value)) })),
-          h('div', { class: 'win-top' }, h('span', {}, 'Tu tope: ', roll(lim, ' %')), h('span', {}, rest > 0 ? ['Te queda ', roll(rest, ' %')] : 'Alcanzado'))));
+        h('span', { class: 'big' }, roll(asShown(w.pct), ' %')),
+        h('div', {}, h('div', { class: 'win-top' }, h('b', {}, `${L ? 'queda' : 'gastado'} ${span}`), w.resetsAt && h('span', { title: when(w.resetsAt) }, `Se renueva ${inTime(w.resetsAt)}`)),
+          h('div', { class: 'bar', style: { '--v': Math.min(100, flipPct(w.pct)) / 100, '--lim': flipPct(lim) / 100 } }, h('i'), h('em'),
+            h('input', { type: 'range', min: 0, max: 100, step: 1, value: flipPct(lim), 'aria-label': `${L ? 'Reserva' : 'Tope'} de ${NAMES[id]}, ${w.label}`, 'aria-valuetext': `${flipPct(lim)} %`, oninput: (e) => setLimit(id, w.id, flipPct(Number(e.target.value))) })),
+          h('div', { class: 'win-top' }, h('span', {}, L ? 'Reservas: ' : 'Tu tope: ', roll(flipPct(lim), ' %')), h('span', {}, rest > 0 ? ['LinkAIs puede usar ', roll(rest, ' %')] : 'Tope alcanzado'))));
     }));
+}
+const readAgo = () => { const at = Math.min(...['claude', 'codex'].map((id) => S.quota?.[id]?.at ?? 0)); return at ? `Leída a las ${new Date(at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}.` : ''; };
+async function refreshQuota() {
+  S.reading = true; render();
+  try {
+    S.quota = await api('POST', '/api/quota/refresh');
+    const bad = ['claude', 'codex'].filter((id) => S.quota[id].error);
+    toast(bad.length ? `No he podido leer la cuota de ${bad.map((id) => NAMES[id]).join(' y ')}.` : 'Cuota actualizada.', { bad: bad.length > 0 });
+  } catch (e) { toast(e.message, { bad: true }); } finally { S.reading = false; render(); }
 }
 const WHO = ['claude', 'codex', 'local'];
 function niceMax(n) { const p = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 5, 10].map((x) => x * p).find((x) => x >= n); }
@@ -405,7 +418,9 @@ function renderUsage() {
   const rows = all && use.projects.length ? use.projects : use.roles;
   const max = Math.max(1, ...rows.map((u) => u.tokens)), total = rows.reduce((a, u) => a + u.tokens, 0), L = S.local;
   flip($('v-usage').querySelector('.scroll'), () => morphKids(box, [
-    h('div', { class: 'title', key: 't' }, h('div', {}, h('h1', {}, 'Consumo'), h('p', { class: 'mute' }, verdict()))),
+    h('div', { class: 'title', key: 't' }, h('div', {}, h('h1', {}, 'Consumo'), h('p', { class: 'mute' }, verdict())),
+      h('div', { class: 'btns' }, segmented('Ver la cuota como', [['left', 'Me queda'], ['used', 'He gastado']], showLeft() ? 'left' : 'used', (v) => { store.set('quota', v); render(); }),
+        h('button', { class: `round refresh ${S.reading ? 'spin' : ''}`, disabled: S.reading, 'aria-label': 'Actualizar la cuota', title: `Actualizar la cuota. ${readAgo()}`, onclick: refreshQuota }, icon('refresh')))),
     h('div', { class: 'tanks', key: 'k' }, tank('claude'), tank('codex')),
     h('div', { class: 'title sub', key: 's' }, h('h2', {}, roll(total), ' tokens en 7 días'),
       h('div', { class: 'btns' }, total > 0 && h('button', { class: 'text-btn', onclick: () => { S.table = !S.table; render(); } }, icon(S.table ? 'usage' : 'menu'), S.table ? 'Ver gráfica' : 'Ver tabla'),
@@ -505,7 +520,7 @@ const formOf = (fn, ...kids) => {
 const cancel = (label = 'Cancelar') => h('button', { type: 'button', class: 'btn quiet', onclick: closeDialog }, h('span', {}, label));
 function confirmDialog(title, text, fn) { dialog('', formOf(fn, h('h2', {}, title), h('p', {}, text), h('div', { class: 'btns' }, h('button', { class: 'btn' }, h('span', {}, title)), cancel()))); }
 
-const PATH = { invalid: ['bad', 'bang', 'Escribe una ruta completa, como C:\\Proyectos\\mi-app'], added: ['bad', 'bang', 'Ya está en tu lista'], nogit: ['bad', 'bang', 'Tiene archivos, pero no es un repositorio git. Ejecuta git init y haz un primer commit.'], repo: ['ok', 'check', 'Repositorio encontrado'], new: ['ok', 'plus', 'Carpeta nueva o vacía: se prepara con git'] };
+const PATH = { invalid: ['bad', 'bang', 'Escribe una ruta completa, como C:\\Proyectos\\mi-app'], added: ['bad', 'bang', 'Ya está en tu lista'], nogit: ['ok', 'check', 'Carpeta local, sin git. LinkAIs guarda su copia aparte y aquí no crea nada'], repo: ['ok', 'check', 'Repositorio encontrado'], new: ['ok', 'plus', 'Carpeta nueva o vacía: se prepara con git'] };
 function newDialog() {
   drawer(false);
   let seq = 0, timer, named = false;
@@ -524,7 +539,8 @@ function newDialog() {
     flip(list, () => morphKids(list, dirs.map((d) => h('button', { type: 'button', key: d, 'data-flip': true, onclick: () => { input.value = `${d}\\`; input.focus(); check(); } }, d.split(/[\\/]/).pop()))));
   };
   dialog('', formOf(async (f) => {
-    const { id } = await api('POST', '/api/projects', { name: f.get('name'), path: f.get('path').trim().replace(/^"|"$/g, '').replace(/(?<!:)[\\/]+$/, '') });
+    const slow = setTimeout(() => { hint.className = 'hint'; hint.lastChild.textContent = 'Preparando la copia de trabajo. En carpetas grandes tarda un poco…'; }, 1200);
+    const { id } = await api('POST', '/api/projects', { name: f.get('name'), path: f.get('path').trim().replace(/^"|"$/g, '').replace(/(?<!:)[\\/]+$/, '') }).finally(() => clearTimeout(slow));
     await loadProjects(); go({ id, tab: 'chat' });
   }, h('h2', {}, 'Añadir proyecto'), field('Carpeta', null, input), hint, list, field('Nombre', null, name), h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('plus'), h('span', {}, 'Añadir')), cancel())));
   input.focus();

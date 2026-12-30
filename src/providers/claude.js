@@ -18,12 +18,14 @@ export const claude = {
   id: 'claude',
   models: async () => CLAUDE_MODELS,
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, onEvent = () => {}, signal }) {
     const tools = ['Read', 'Glob', 'Grep'];
     if (mode === 'write') tools.push('Edit', 'Write', 'Bash');
     if (subagents) tools.push('Agent');
     if (web) tools.push('WebSearch', 'WebFetch');
-    const allowed = [...(mode === 'write' ? COMMANDS.map((c) => `Bash(${c})`) : []), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`)];
+    const allowed = [...(mode === 'write' ? COMMANDS.map((c) => `Bash(${c})`) : []), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`),
+      // Solo lectura en la carpeta original, para lo que no cabe en la copia.
+      ...(readAlso ? [`Read(/${readAlso.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')}/**)`] : [])];
     const args = ['-p', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence',
       '--tools', tools.join(','), '--permission-mode', mode === 'write' ? 'acceptEdits' : 'dontAsk'];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));

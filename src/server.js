@@ -6,7 +6,8 @@ import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
 import { openDb } from './db.js';
 import { createQuota } from './quota.js';
 import { createOrchestrator } from './orchestrator.js';
-import { prepareRepo, isRepoRoot } from './git.js';
+import { randomUUID } from 'node:crypto';
+import { prepareRepo, isRepoRoot, useApart, left } from './git.js';
 import { claude } from './providers/claude.js';
 import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
@@ -26,6 +27,7 @@ const text = (v, max, name) => {
 
 export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
+  for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Set();
   const emit = (e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); };
   const quota = createQuota({ db, providers });
@@ -61,18 +63,24 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       if (old && !old.archived) throw new Error('Esa carpeta ya está añadida.');
       if (old) {
         // Se había quitado de la lista: vuelve con su historial.
-        await prepareRepo(dir);
+        if (!old.gitdir || !fs.existsSync(old.gitdir)) {
+          const gitdir = path.join(home, 'local', randomUUID());
+          db.update('projects', old.id, { gitdir: (await prepareRepo(dir, gitdir)) ? gitdir : null });
+        }
         db.update('projects', old.id, { archived: 0, name });
         return { id: old.id };
       }
-      await prepareRepo(dir);
-      return { id: db.insert('projects', { name, path: dir, settings: DEFAULT_PROJECT_SETTINGS, created_at: Date.now() }) };
+      const gitdir = path.join(home, 'local', randomUUID());
+      const rest = await prepareRepo(dir, gitdir);
+      const id = db.insert('projects', { name, path: dir, gitdir: rest ? gitdir : null, settings: DEFAULT_PROJECT_SETTINGS, created_at: Date.now() });
+      if (rest?.count) db.insert('messages', { project_id: id, author: 'system', created_at: Date.now(), text: `Esta carpeta pesa mucho, así que la copia de trabajo no lleva ${rest.count === 1 ? 'un archivo' : `${rest.count.toLocaleString('es')} archivos`} (${(rest.bytes / 1e9).toFixed(1).replace('.', ',')} GB), casi todos grandes o binarios. Las IAs saben cuáles son y pueden leerlos en tu carpeta, pero no cambiarlos.` });
+      return { id };
     },
     'GET /api/projects/:id': (id) => {
       const project = mustProject(id);
       const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id);
       return {
-        project, ...orch.busy(project.id),
+        project: { ...project, gitdir: undefined, local: !!project.gitdir }, ...orch.busy(project.id),
         messages: db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 200', project.id).reverse(),
         runs: runs.map((r) => ({ ...r, tasks: db.tasks(r.id) })),
         spent: db.all('SELECT run_id, provider, SUM(fresh_tokens+output_tokens) tokens FROM usage WHERE project_id=? AND run_id IS NOT NULL GROUP BY run_id, provider', project.id),
@@ -146,6 +154,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'GET /api/usage': () => spending(),
     'GET /api/projects/:id/usage': (id) => spending(mustProject(id).id),
     'GET /api/quota': () => quota.snapshot(),
+    'POST /api/quota/refresh': () => quota.snapshot(0),
     'PUT /api/limits': (_, b) => {
       const one = (x, n) => ({ short: int(x?.short, 0, 100, n), week: int(x?.week, 0, 100, n) });
       db.setLimits({ claude: one(b.claude, 'Tope de Claude'), codex: one(b.codex, 'Tope de Codex') });

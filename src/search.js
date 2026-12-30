@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { git } from './git.js';
 
 const CODE = /\.(m?[jt]sx?|cjs|py|rb|go|rs|java|kt|swift|c|h|cpp|cs|php|sql|vue|svelte|astro|html|css|scss|md|toml|ya?ml|sh|ps1)$/i;
-const SKIP = /(^|\/)(node_modules|dist|build|vendor|\.env[^/]*)(\/|$)|\.min\.|lock\./i;
+const SKIP = /(^|\/)(node_modules|dist|vendor|\.env[^/]*)(\/|$)|\.min\.|lock\./i;
 const LINES = 60;
 const MAX_CHUNKS = 1500;
 

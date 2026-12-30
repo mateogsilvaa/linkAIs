@@ -216,9 +216,9 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     const sha = await G.git(run.worktree, 'rev-parse', 'HEAD');
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links };
+    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: G.left(project.path) ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const r = await call(task.provider, { ...opts, prompt: P.taskPrompt({ project, run, task, previous }) }, ctx);
+    const r = await call(task.provider, { ...opts, prompt: P.taskPrompt({ project, run, task, previous, left: G.left(project.path) }) }, ctx);
     setTask(run, task, { result: r.text });
     let rev = null;
     if (write && (await G.commitAll(run.worktree, task.title)) && task.needs_review) {

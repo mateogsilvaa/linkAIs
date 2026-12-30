@@ -41,6 +41,7 @@ export function openDb(file) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   };
   column('projects', 'pinned', 'INTEGER NOT NULL DEFAULT 0');
+  column('projects', 'gitdir', 'TEXT');
   column('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');
