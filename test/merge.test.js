@@ -31,7 +31,9 @@ test('un archivo que Windows no deja leer se explica, se arregla y se integra', 
   const s = await p.last();
   assert.equal(s.runs[0].trouble, 'permisos');
   assert.match(s.messages.at(-1).text, /No he podido integrar.*no se ha perdido/, 'queda en la conversación, donde lo leen las IAs');
-  assert.deepEqual(await locked(p.d), [path.join('datos', 'a.json')]);
+  const odd = path.join(p.d, 'datos', 'ñ (1), b.txt'), inside = path.join(p.d, 'otra carpeta');
+  fs.writeFileSync(odd, 'x'); shut(odd); fs.mkdirSync(inside); fs.writeFileSync(path.join(inside, 'c.txt'), 'x'); shut(path.join(inside, 'c.txt')); shut(inside);
+  assert.deepEqual((await locked(p.d)).sort(), [path.join('datos', 'a.json'), path.join('datos', 'ñ (1), b.txt'), 'otra carpeta'].sort());
   // Lo mismo que haría el permiso de administrador, sin abrir el aviso.
   await repair(p.d, await locked(p.d), async (line) => { execFileSync(process.env.ComSpec, ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true, stdio: 'ignore' }); return true; });
   assert.deepEqual(await locked(p.d), []);
@@ -99,6 +101,6 @@ test('los conectores se entienden como los dan las webs', () => {
 
 test('las órdenes de administrador no salen del proyecto ni admiten nombres raros', () => {
   assert.deepEqual(repairLines('C:\\p', ['..\\otro', 'a%PATH%.txt', 'x&y.txt']), []);
-  assert.equal(repairLines('C:\\p', ['a (1).txt']).length, 1);
+  assert.equal(repairLines('C:\\p', Array.from({ length: 46 }, (_, i) => `build\\0\\geo-intake\\work\\lib\\paquete-${i}`)).length, 1, 'un solo aviso de Windows');
 });
 });

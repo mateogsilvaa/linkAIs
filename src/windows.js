@@ -5,18 +5,21 @@ import os from 'node:os';
 import path from 'node:path';
 
 const LINE = 7500; // cmd no admite órdenes más largas
-/** Las órdenes, en tandas. Se saltan los nombres que cmd podría interpretar. */
+/** Las órdenes, en tandas: una lista de archivos y lo mismo para cada uno. Se saltan los nombres que cmd podría interpretar. */
 export function repairLines(dir, list) {
-  const lines = [''];
+  const odd = /["%^&|<>!\r\n]/, user = os.userInfo().username;
+  if (odd.test(dir) || odd.test(user)) return [];
+  // Primero se recupera la carpeta o el archivo; después, lo que haya dentro.
+  const wrap = (names) => `cd /d "${dir}" && for %f in (${names.join(' ')}) do (takeown /F %f & icacls %f /reset /L /Q & icacls %f /setowner "${user}" /T /C /L /Q & icacls %f /reset /T /C /L /Q)`;
+  const groups = [[]];
   for (const f of list) {
-    const full = path.resolve(dir, f);
-    if (path.relative(dir, full).startsWith('..') || /["%^&|<>!\r\n]/.test(full)) continue;
-    // Primero se recupera la carpeta o el archivo; después, lo que haya dentro.
-    const one = `takeown /F "${full}" & icacls "${full}" /reset /L /Q & icacls "${full}" /setowner "${os.userInfo().username}" /T /C /L /Q & icacls "${full}" /reset /T /C /L /Q & `;
-    if (lines.at(-1).length + one.length > LINE) lines.push('');
-    lines[lines.length - 1] += one;
+    const rel = path.relative(dir, path.resolve(dir, f));
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || odd.test(rel)) continue;
+    const name = `".\\${rel}"`;
+    if (groups.at(-1).length && wrap([...groups.at(-1), name]).length > LINE) groups.push([]);
+    groups.at(-1).push(name);
   }
-  return lines.filter(Boolean).map((l) => l.replace(/ & $/, ''));
+  return groups.filter((g) => g.length).map(wrap);
 }
 /** Abre el aviso de administrador de Windows. Devuelve false si dices que no. */
 const elevate = (line) => new Promise((ok) => {
