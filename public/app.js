@@ -766,17 +766,13 @@ function showTour() {
   tour({ dialog, closeDialog, last: S.projects?.length ? 'Empezar' : 'Añadir un proyecto', onEnd: () => { if (!S.projects?.length) newDialog(); else if (S.id) { go({ tab: 'chat' }); $('msg').focus(); } } });
 }
 
-/* iOS da a las apps instaladas menos alto del que tiene la pantalla, y no encoge la página al abrir el teclado. */
+/* iOS da a las apps instaladas menos alto del que tiene la pantalla: debajo no deja pintar nada, así que ahí no va nada que se toque. Tampoco encoge la página al abrir el teclado. */
 if (AWAY || matchMedia('(pointer:coarse)').matches) {
   const vv = window.visualViewport, root = document.documentElement;
-  const ruler = h('div', { style: { position: 'fixed', top: 0, height: '100lvh', width: 0, visibility: 'hidden' } });
-  document.body.append(ruler);
   const fit = () => {
     const keys = vv ? innerHeight - vv.height : 0, open = keys > 120;
     const lost = navigator.standalone && innerHeight > innerWidth ? Math.max(0, Math.min(90, screen.height - innerHeight)) : 0;
     root.style.setProperty('--lost', `${lost}px`);
-    // Lo que se toca solo baja a esa franja si la página de verdad llega hasta ella.
-    root.style.setProperty('--reach', `${lost && ruler.offsetHeight >= innerHeight + lost - 1 ? lost : 0}px`);
     root.style.setProperty('--keys', `${open ? keys - vv.offsetTop : 0}px`);
     root.style.setProperty('--pan', `${open ? vv.offsetTop : 0}px`);
     if (document.body.classList.contains('typing') === open) return;
