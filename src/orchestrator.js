@@ -212,13 +212,14 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     if (links.length < names.length) throw new Paused(`Faltan conexiones para «${task.title}»: ${names.filter((n) => !links.some((l) => l.name === n)).join(', ')}. Actívalas en Ajustes y reanuda.`);
     setTask(run, task, { status: 'running', error: null, started_at: Date.now(), finished_at: null });
     const write = task.kind === 'write';
-    if (write) await G.resetWorktree(run.worktree);
+    if (write) await G.resetWorktree(run.worktree, project.path);
     const sha = await G.git(run.worktree, 'rev-parse', 'HEAD');
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: G.left(project.path) ? project.path : undefined };
+    const extra = await G.extras(project.path, run.worktree);
+    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const r = await call(task.provider, { ...opts, prompt: P.taskPrompt({ project, run, task, previous, left: G.left(project.path) }) }, ctx);
+    const r = await call(task.provider, { ...opts, prompt: P.taskPrompt({ project, run, task, previous, left: extra }) }, ctx);
     setTask(run, task, { result: r.text });
     let rev = null;
     if (write && (await G.commitAll(run.worktree, task.title)) && task.needs_review) {
@@ -234,7 +235,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       } catch (e) {
         if (signal.aborted) throw e;
         // El trabajo ya está hecho y guardado: se conserva y se avisa.
-        await G.resetWorktree(run.worktree);
+        await G.resetWorktree(run.worktree, project.path);
         rev = { ...(rev ?? { approved: false, issues: [], summary: '' }), incomplete: e.message };
       }
     }
@@ -329,7 +330,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         } else {
           const branch = `aip/${run.id}-${run.created_at.toString(36)}`;
           const worktree = path.join(home, 'worktrees', `${project.id}-${run.id}`);
-          const { base, sha } = await G.addWorktree(project.path, worktree, branch);
+          const { base, sha } = await G.addWorktree(project.path, worktree, branch, (e) => emit({ type: 'prepare', projectId: project.id, runId: run.id, ...e }));
+          if ((await G.extras(project.path, worktree))?.noRoom) say(project.id, 'system', 'Queda poco espacio en el disco, así que este trabajo no lleva copia de los archivos pesados. Las IAs pueden leerlos en tu carpeta, pero no cambiarlos.');
           setRun(run, { branch, base, base_sha: sha, worktree });
         }
         void work(run);
@@ -346,9 +348,9 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const run = need(id, 'ready');
       return locked(run.project_id, async () => {
         const project = db.project(run.project_id);
-        await G.mergeRun(project.path, run);
+        const kept = await G.mergeRun(project.path, run);
         setRun(run, { status: 'merged' });
-        say(project.id, 'system', `«${run.title}» ya está integrado en la rama ${run.base}.`);
+        say(project.id, 'system', `«${run.title}» ya está integrado en la rama ${run.base}.${kept ? ` ${kept.count === 1 ? 'El archivo pesado que ha cambiado está guardado como era' : `Los ${kept.count} archivos pesados que han cambiado están guardados como eran`} en ${kept.dir}` : ''}`);
         await G.removeWorktree(project.path, run).catch((e) => say(project.id, 'system', `Integrado, pero no he podido borrar la copia de trabajo: ${e.message}`));
       });
     },

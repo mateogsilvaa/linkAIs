@@ -195,7 +195,7 @@ function runBody(r) {
   const drop = () => holdBtn('Descartar', 'trash', async () => { await post('discard'); }, askDrop, 'quiet danger');
   const b = (l, ic, f, cls) => btn(l, ic, f, { cls, key: `${l}${r.id}` });
   const actions = {
-    proposed: () => [b('Aprobar y empezar', 'play', async () => { await post('approve'); burst(34); }), b('Rechazar', 'close', () => post('reject'), 'quiet')],
+    proposed: () => [b('Aprobar y empezar', 'play', async () => { burst(34); try { await post('approve'); } finally { S.prep = null; renderChat(); } }), b('Rechazar', 'close', () => post('reject'), 'quiet')],
     running: () => [b('Pausar', 'pause', () => post('pause'), 'quiet')],
     paused: () => [b('Reanudar', 'play', () => post('resume')), b('Ver cambios', 'open', () => diffDialog(r), 'quiet'), drop()],
     ready: () => [b('Ver cambios', 'open', () => diffDialog(r)), holdBtn('Integrar', 'merge', async (x, y) => { await post('merge'); particles(x, y, [COLORS.claude, COLORS.codex, COLORS.ok], 90); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), drop()],
@@ -205,12 +205,22 @@ function runBody(r) {
     h('ol', { class: `lanes ${both ? '' : 'solo'}`, key: 'lanes' }, r.tasks.map((t) => taskCard(r, t))),
     r.error && r.status === 'paused' && !r.tasks.some((t) => t.error === r.error) && h('p', { class: 'bad note', key: 'err' }, r.error),
     selfNote(r),
-    actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
+    S.prep?.runId === r.id ? h('footer', { key: 'fp' }, prepView(S.prep, S.prep.since)) : actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
   ];
 }
 function progress(r) {
   const n = r.tasks.filter((t) => t.status === 'done').length;
   return h('div', { class: 'steps', role: 'progressbar', 'aria-label': 'Tareas hechas', 'aria-valuemin': 0, 'aria-valuemax': r.tasks.length, 'aria-valuenow': n, key: 'pr' }, r.tasks.map((t) => h('i', { class: `${t.provider} ${t.status}`, key: `s${t.id}` })));
+}
+/** Avance al preparar una carpeta o la copia de un trabajo. */
+const preparing = new Map();
+const PREP = { scan: 'Mirando qué hay en la carpeta…', copy: 'Copiando archivos…', save: 'Guardando el punto de partida…', tree: 'Creando la copia de trabajo…', heavy: 'Copiando los archivos pesados…' };
+function prepView(e, since) {
+  const v = e.total ? Math.min(99, Math.round(e.part * 100)) : null;
+  return h('div', { class: 'work', key: 'prep' },
+    h('div', {}, h('span', {}, PREP[e.phase]), v != null && roll(v, ' %')),
+    h('div', { class: `loading ${v == null ? 'scan' : ''}`, role: 'progressbar', 'aria-label': PREP[e.phase], 'aria-valuenow': v }, h('i', { style: { '--v': v ?? 0 } })),
+    h('small', {}, h('span', {}, v == null ? '' : `${num(e.done)} de ${num(e.total)} archivos. `), 'Lleva ', h('time-run', { since })));
 }
 function runCard(r) {
   const n = r.tasks.filter((t) => t.status === 'done').length;
@@ -251,7 +261,7 @@ function renderChat(bottom) {
 }
 function buildDock() {
   $('dock').append(h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
-    h('button', { type: 'button', id: 'improve', class: 'round', onclick: improve }, icon('spark')),
+    h('button', { type: 'button', id: 'improve', class: 'round', onclick: improve }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
     h('textarea', { id: 'msg', rows: 1, maxlength: 20000, placeholder: innerWidth < 480 ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo', oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
     h('span', { id: 'count', 'aria-live': 'polite' }),
@@ -275,9 +285,8 @@ function renderDock() {
   s.setAttribute('aria-label', busy ? 'Cancelar respuesta' : 'Enviar');
   s.classList.toggle('ready', busy || n > 0);
   const b = $('improve');
-  b.hidden = !fast; b.disabled = S.improving || (!S.before && n < 8); b.classList.toggle('spin', S.improving);
-  b.firstChild.setAttribute('name', S.before ? 'close' : 'spark');
-  const label = S.before ? 'Volver a mi texto' : 'Mejorar la petición con la IA local, gratis';
+  b.disabled = !fast || S.improving || (!S.before && n < 8); b.classList.toggle('spin', S.improving); b.classList.toggle('undo', !!S.before);
+  const label = S.before ? 'Volver a mi texto' : fast ? 'Mejorar la petición con la IA local, gratis' : 'LinkAIs';
   b.title = label; b.setAttribute('aria-label', label);
   const left = 20000 - $('msg').value.length;
   $('count').textContent = left < 2000 ? `Quedan ${left}` : '';
@@ -409,7 +418,7 @@ function daysChart(use) {
     h('div', { class: 'cols' }, days.map((d) => h('button', { type: 'button', key: d.id, class: 'col', 'aria-label': `${d.long}: ${num(d.total)} tokens` },
       h('span', { class: 'stack' }, d === peak && d.total > 0 && h('b', { key: 'cap' }, num(d.total)), [...WHO].reverse().map((p) => h('i', { key: p, class: p, style: { height: `${d.by[p] / top * 100}%`, 'min-height': d.by[p] ? '3px' : '0px' } }))),
       h('small', {}, d.short),
-      h('span', { class: 'tip', 'aria-hidden': 'true' }, h('b', {}, d.long), WHO.filter((p) => d.by[p]).map((p) => h('span', {}, h('i', { class: `dot ${p}` }), NAMES[p], h('b', {}, num(d.by[p])))), !d.total && h('span', {}, 'Sin consumo'))))));
+      h('span', { class: 'tip', 'aria-hidden': 'true', style: { '--h': d.total / top, '--cap': d === peak && d.total ? '26px' : '6px' } }, h('b', {}, d.long[0].toUpperCase() + d.long.slice(1)), WHO.filter((p) => d.by[p]).map((p) => h('span', {}, h('i', { class: `dot ${p}` }), NAMES[p], h('b', {}, num(d.by[p])))), WHO.filter((p) => d.by[p]).length > 1 && h('span', { class: 'sum' }, 'Total', h('b', {}, num(d.total))), !d.total && h('span', { class: 'mute' }, 'Sin consumo'))))));
 }
 function renderUsage() {
   const box = inner('usage'), use = S.use;
@@ -514,7 +523,7 @@ $('dlg').addEventListener('cancel', (e) => { e.preventDefault(); closeDialog(); 
 $('dlg').addEventListener('pointerdown', (e) => { if (e.target === $('dlg')) { const r = $('dlg').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
 const formOf = (fn, ...kids) => {
   const msg = h('p', { class: 'bad', role: 'alert' });
-  const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const b = f.querySelector('.btn:not([type=button])'); b.disabled = true; msg.textContent = ''; try { await fn(new FormData(f)); closeDialog(); } catch (x) { msg.textContent = x.message; shake(f); } finally { b.disabled = false; } } }, ...kids.slice(0, -1), msg, kids.at(-1));
+  const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const b = f.querySelector('.btn:not([type=button])'); b.disabled = true; b.setAttribute('aria-busy', 'true'); const ic = b.querySelector('i-con'), was = ic?.getAttribute('name'); ic?.setAttribute('name', 'refresh'); msg.textContent = ''; try { await fn(new FormData(f)); if (f.isConnected) closeDialog(); } catch (x) { msg.textContent = x.message; shake(f); } finally { b.disabled = false; b.removeAttribute('aria-busy'); ic?.setAttribute('name', was); } } }, ...kids.slice(0, -1), msg, kids.at(-1));
   return f;
 };
 const cancel = (label = 'Cancelar') => h('button', { type: 'button', class: 'btn quiet', onclick: closeDialog }, h('span', {}, label));
@@ -538,11 +547,22 @@ function newDialog() {
     if (!named) name.value = (v.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').replace(/^\w:$/, '');
     flip(list, () => morphKids(list, dirs.map((d) => h('button', { type: 'button', key: d, 'data-flip': true, onclick: () => { input.value = `${d}\\`; input.focus(); check(); } }, d.split(/[\\/]/).pop()))));
   };
+  const work = h('div', { hidden: true });
+  const hide = cancel(), label = h('span', {}, 'Añadir');
   dialog('', formOf(async (f) => {
-    const slow = setTimeout(() => { hint.className = 'hint'; hint.lastChild.textContent = 'Preparando la copia de trabajo. En carpetas grandes tarda un poco…'; }, 1200);
-    const { id } = await api('POST', '/api/projects', { name: f.get('name'), path: f.get('path').trim().replace(/^"|"$/g, '').replace(/(?<!:)[\\/]+$/, '') }).finally(() => clearTimeout(slow));
-    await loadProjects(); go({ id, tab: 'chat' });
-  }, h('h2', {}, 'Añadir proyecto'), field('Carpeta', null, input), hint, list, field('Nombre', null, name), h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('plus'), h('span', {}, 'Añadir')), cancel())));
+    const path = f.get('path').trim().replace(/^"|"$/g, '').replace(/(?<!:)[\\/]+$/, ''), called = f.get('name');
+    const since = Date.now(), step = (e) => morphKids(work, [prepView(e, since)]);
+    preparing.set(path, step); step({ phase: 'scan' });
+    const busy = (on) => { for (const el of [input, name]) el.readOnly = on; hint.hidden = list.hidden = on; work.hidden = !on; label.textContent = on ? 'Preparando' : 'Añadir'; hide.firstChild.textContent = on ? 'Ocultar' : 'Cancelar'; };
+    const slow = setTimeout(() => busy(true), 250);
+    try {
+      const { id } = await api('POST', '/api/projects', { name: called, path });
+      await loadProjects();
+      // Si has cerrado la ventana mientras tanto, no te cambia de sitio.
+      if (work.isConnected && $('dlg').open) go({ id, tab: 'chat' });
+      else toast(`«${called}» ya está listo.`, { action: 'Abrir', run: () => go({ id, tab: 'chat' }) });
+    } catch (e) { if (!work.isConnected || !$('dlg').open) toast(`No he podido añadir «${called}». ${e.message}`, { bad: true }); throw e; } finally { clearTimeout(slow); preparing.delete(path); busy(false); }
+  }, h('h2', {}, 'Añadir proyecto'), field('Carpeta', null, input), hint, list, field('Nombre', null, name), work, h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('plus'), label), hide)));
   input.focus();
   const first = S.projects?.[0]?.path;
   if (first) { input.value = first.replace(/[^\\/]+$/, ''); check(); }
@@ -677,6 +697,8 @@ let refresh;
 const es = new EventSource('/api/events');
 es.onmessage = (ev) => {
   const e = JSON.parse(ev.data);
+  if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);
+  if (e.type === 'prepare') { if (e.projectId === S.id) { S.prep = { since: S.prep?.runId === e.runId ? S.prep.since : Date.now(), ...e }; renderChat(); } return; }
   if (e.type === 'activity') {
     if (e.projectId !== S.id) return;
     const k = e.taskId ?? 'chat';

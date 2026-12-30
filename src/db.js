@@ -65,6 +65,8 @@ export function openDb(file) {
     if (p) { p.settings = { ...DEFAULT_PROJECT_SETTINGS, ...p.settings }; p.memory = all('SELECT id, text, author FROM memory WHERE project_id=? ORDER BY id', id); }
     return p;
   };
+  // Aviso de versiones anteriores: ahora las copias de trabajo sí llevan esos archivos.
+  db.prepare("DELETE FROM messages WHERE author='system' AND text LIKE 'Esta carpeta pesa mucho, así que la copia de trabajo no lleva%'").run();
   return {
     all, get, insert, update, project,
     close: () => db.close(),

@@ -59,21 +59,22 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const raw = text(b.path, 400, 'Carpeta');
       if (!path.isAbsolute(raw)) throw new Error('Escribe la ruta completa de la carpeta.');
       const dir = path.resolve(raw);
+      const step = (e) => emit({ type: 'prepare', path: raw, ...e });
       const old = db.get('SELECT * FROM projects WHERE path=? COLLATE NOCASE', dir);
       if (old && !old.archived) throw new Error('Esa carpeta ya está añadida.');
       if (old) {
         // Se había quitado de la lista: vuelve con su historial.
         if (!old.gitdir || !fs.existsSync(old.gitdir)) {
           const gitdir = path.join(home, 'local', randomUUID());
-          db.update('projects', old.id, { gitdir: (await prepareRepo(dir, gitdir)) ? gitdir : null });
+          db.update('projects', old.id, { gitdir: (await prepareRepo(dir, gitdir, step)) ? gitdir : null });
         }
         db.update('projects', old.id, { archived: 0, name });
         return { id: old.id };
       }
       const gitdir = path.join(home, 'local', randomUUID());
-      const rest = await prepareRepo(dir, gitdir);
+      const rest = await prepareRepo(dir, gitdir, step);
       const id = db.insert('projects', { name, path: dir, gitdir: rest ? gitdir : null, settings: DEFAULT_PROJECT_SETTINGS, created_at: Date.now() });
-      if (rest?.count) db.insert('messages', { project_id: id, author: 'system', created_at: Date.now(), text: `Esta carpeta pesa mucho, así que la copia de trabajo no lleva ${rest.count === 1 ? 'un archivo' : `${rest.count.toLocaleString('es')} archivos`} (${(rest.bytes / 1e9).toFixed(1).replace('.', ',')} GB), casi todos grandes o binarios. Las IAs saben cuáles son y pueden leerlos en tu carpeta, pero no cambiarlos.` });
+      if (rest?.big) db.insert('messages', { project_id: id, author: 'system', created_at: Date.now(), text: `${rest.big === 1 ? 'Hay un archivo' : `Hay ${rest.big} archivos`} de más de 2 GB. Las IAs pueden leerlos en tu carpeta, pero no cambiarlos.` });
       return { id };
     },
     'GET /api/projects/:id': (id) => {

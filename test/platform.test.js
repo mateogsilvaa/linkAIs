@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { git } from '../src/git.js';
+import { git, prepareRepo } from '../src/git.js';
 import { citedFiles } from '../src/providers/local.js';
 import { T, until, setup } from './setup.js';
 
@@ -165,7 +165,7 @@ test('carpeta local sin git: trabaja, integra y no deja nada suyo dentro', async
   const { id } = await x.api('POST', '/api/projects', { name: 'L', path: d });
   const state = () => x.api('GET', `/api/projects/${id}`);
   assert.equal((await state()).project.local, true);
-  assert.match((await state()).messages[0].text, /un archivo/);
+  assert.equal((await state()).messages.length, 0);
   const work = async () => {
     await x.api('POST', `/api/projects/${id}/messages`, { text: 'haz algo' });
     await until(async () => !(await state()).chatting, 'chat');
@@ -176,8 +176,10 @@ test('carpeta local sin git: trabaja, integra y no deja nada suyo dentro', async
   fs.writeFileSync(path.join(d, 'mio.txt'), 'escrito a mano');
   const run = await work();
   assert.equal(run.status, 'ready', run.error);
-  assert.deepEqual(fs.readdirSync(run.worktree).sort(), ['.git', 'a.txt', 'mio.txt']);
-  assert.match(x.calls.find((c) => c.mode === 'write').prompt, /datos.*carpeta original/);
+  assert.deepEqual(fs.readdirSync(run.worktree).sort(), ['.git', 'a.txt', 'datos', 'mio.txt']);
+  assert.equal(fs.statSync(path.join(run.worktree, 'datos', 'grande.bin')).size, 21e6);
+  assert.doesNotMatch((await x.api('GET', `/api/runs/${run.id}/diff`)).stat, /grande/);
+  assert.match(x.calls.find((c) => c.mode === 'write').prompt, /carpeta original.*sí lleva 1 archivos pesados/);
   assert.equal(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'antes\r\n');
   fs.writeFileSync(path.join(d, 'mio.txt'), 'cambiado mientras tanto');
   await x.api('POST', `/api/runs/${run.id}/merge`);
@@ -186,10 +188,23 @@ test('carpeta local sin git: trabaja, integra y no deja nada suyo dentro', async
   assert.deepEqual(fs.readdirSync(d).sort(), ['.env', 'a.txt', 'datos', 'mio.txt', 'node_modules']);
 });
 
-test('carpeta local: un archivo tuyo que no se copió nunca se pisa', async (t) => {
-  const x = await setup(t, { onWrite: (o) => fs.writeFileSync(path.join(o.cwd, 'grande.bin'), 'nuevo') });
+test('carpeta local: al prepararla cuenta cómo va', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-avance-')), dir = path.join(top, 'mía');
+  t.after(() => fs.rmSync(top, { recursive: true, force: true, maxRetries: 5 }));
+  fs.mkdirSync(dir);
+  for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(dir, `año ${i}.txt`), `${i}`.repeat(50));
+  const steps = [];
+  await prepareRepo(dir, path.join(top, 'git'), (e) => steps.push(e));
+  assert.deepEqual([...new Set(steps.map((e) => e.phase))], ['scan', 'copy', 'save']);
+  const copy = steps.filter((e) => e.phase === 'copy');
+  assert.ok(copy.length > 1 && copy.at(-1).done > 0, 'el avance se mueve');
+  assert.ok(copy.every((e) => e.total === 400 && e.done <= 400 && e.part >= 0 && e.part <= 1));
+});
+
+test('carpeta local: las IAs cambian un archivo pesado, sin pisar uno que tú hayas tocado', async (t) => {
+  const x = await setup(t, { onWrite: (o) => fs.writeFileSync(path.join(o.cwd, 'ñ [1] #.bin'), 'nuevo') });
   const d = path.join(x.root, 'local'); fs.mkdirSync(d);
-  fs.writeFileSync(path.join(d, 'a.txt'), 'x'); fs.writeFileSync(path.join(d, 'grande.bin'), Buffer.alloc(21e6));
+  fs.writeFileSync(path.join(d, 'a.txt'), 'x'); fs.writeFileSync(path.join(d, 'ñ [1] #.bin'), Buffer.alloc(21e6));
   const { id } = await x.api('POST', '/api/projects', { name: 'L', path: d });
   const last = async () => (await x.api('GET', `/api/projects/${id}`));
   await x.api('POST', `/api/projects/${id}/messages`, { text: 'haz algo' });
@@ -197,8 +212,17 @@ test('carpeta local: un archivo tuyo que no se copió nunca se pisa', async (t) 
   const run = (await last()).runs[0];
   await x.api('POST', `/api/runs/${run.id}/approve`);
   await until(async () => (await last()).runs[0].status === 'ready', 'listo');
-  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /queda como estaba/);
-  assert.equal(fs.statSync(path.join(d, 'grande.bin')).size, 21e6);
+  const big = path.join(d, 'ñ [1] #.bin'), was = fs.statSync(big);
+  assert.equal(was.size, 21e6);
+  assert.match((await x.api('GET', `/api/runs/${run.id}/diff`)).diff, /Binary files/);
+  fs.writeFileSync(big, Buffer.alloc(22e6, 1));
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /queda como estaba.*Has cambiado/);
+  assert.equal(fs.statSync(big).size, 22e6);
+  fs.writeFileSync(big, Buffer.alloc(21e6)); fs.utimesSync(big, was.atime, was.mtimeMs / 1000);
+  await x.api('POST', `/api/runs/${run.id}/merge`);
+  assert.equal(fs.readFileSync(big, 'utf8'), 'nuevo');
+  const kept = (await last()).messages.at(-1).text.match(/como era en (.*)$/)[1];
+  assert.equal(fs.statSync(path.join(kept, 'ñ [1] #.bin')).size, 21e6);
 });
 
 test('actualizar la cuota la vuelve a leer al momento', async (t) => {

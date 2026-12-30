@@ -8,11 +8,12 @@ const exec = promisify(execFile);
 const apart = new Map();
 export const useApart = (dir, gitdir) => apart.set(dir, gitdir);
 export const git = (cwd, ...args) => call(cwd, args);
-async function call(cwd, args, input) {
+async function call(cwd, args, input, onOut) {
   try {
     const at = apart.get(cwd);
     const job = exec('git', at ? ['--git-dir', at, '--work-tree', cwd, ...args] : args, { cwd, windowsHide: true, maxBuffer: 50e6 });
     if (input !== undefined) { job.child.stdin.on('error', () => {}); job.child.stdin.end(input); }
+    if (onOut) job.child.stdout.on('data', onOut);
     const { stdout } = await job;
     return stdout.replace(/\s+$/, '');
   } catch (e) {
@@ -27,11 +28,11 @@ export async function isRepoRoot(dir) {
 
 const hasCommit = (dir) => git(dir, 'rev-parse', 'HEAD').then(() => true, () => false);
 
-/** Deja la carpeta lista. Si tiene archivos pero no un repositorio con commits, usa `gitdir` y devuelve qué no se ha copiado. */
-export async function prepareRepo(dir, gitdir) {
+/** Deja la carpeta lista. Si tiene archivos pero no un repositorio con commits, usa `gitdir` y devuelve qué no se ha copiado. `onStep({ phase, done, total })` cuenta cómo va. */
+export async function prepareRepo(dir, gitdir, onStep) {
   fs.mkdirSync(dir, { recursive: true });
   const own = await isRepoRoot(dir);
-  if (own ? !(await hasCommit(dir)) : fs.readdirSync(dir).length) return createApart(dir, gitdir);
+  if (own ? !(await hasCommit(dir)) : fs.readdirSync(dir).length) return createApart(dir, gitdir, onStep);
   if (!own) {
     await git(dir, 'init', '-b', 'main');
     fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n.env\n.env.*\n.venv/\n__pycache__/\ndist/\n');
@@ -46,7 +47,7 @@ const TEXT = /\.(m?[jt]sx?|cjs|json|py|ipynb|rb|go|rs|java|kt|swift|c|h|cc|hpp|c
 const TEXT_MAX = 2e6;
 const BUDGET = 400e6;
 
-async function createApart(dir, gitdir) {
+async function createApart(dir, gitdir, onStep) {
   // Un intento anterior a medias no debe dejar restos.
   fs.rmSync(gitdir, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(gitdir), { recursive: true });
@@ -55,7 +56,7 @@ async function createApart(dir, gitdir) {
     for (const [k, v] of Object.entries({ 'core.bare': 'false', 'core.autocrlf': 'false', 'core.longpaths': 'true', 'core.compression': '1', 'commit.gpgsign': 'false', 'user.name': 'LinkAIs', 'user.email': 'linkais@localhost' })) await git(gitdir, 'config', k, v);
     fs.writeFileSync(path.join(gitdir, 'info', 'exclude'), NEVER);
     useApart(dir, gitdir);
-    await snapshot(dir);
+    await snapshot(dir, onStep);
     return left(dir);
   } catch (e) {
     apart.delete(dir);
@@ -73,11 +74,12 @@ export function left(dir) {
  * Guarda el estado actual de una carpeta sin git, con lo que hayas cambiado tú. No hace nada en las demás.
  * Entra todo el texto y, de lo demás, los archivos más pequeños hasta un total razonable: cada trabajo usa una copia.
  */
-export async function snapshot(dir) {
+export async function snapshot(dir, onStep = () => {}) {
   const gitdir = apart.get(dir);
   if (!gitdir) return;
   const file = path.join(gitdir, 'linkais.json');
   const first = !fs.existsSync(file);
+  onStep({ phase: 'scan' });
   const found = (await git(dir, 'ls-files', '-o', '--exclude-standard', '-z')).split('\0').filter(Boolean).flatMap((f) => {
     // Los repositorios que haya dentro salen como carpeta: no se copian.
     if (f.endsWith('/')) return [{ f, size: 0, skip: true }];
@@ -96,24 +98,106 @@ export async function snapshot(dir) {
   const rest = found.filter((x) => !taken.has(x));
   const tolerate = (e) => { if (!/permission denied|unable to index|failed to open|open\(/i.test(e.message)) throw e; };
   await git(dir, 'add', '-u', '--ignore-errors').catch(tolerate);
-  if (take.length) await call(dir, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], take.map((x) => x.f).join('\0')).catch(tolerate);
+  // git avisa de cada archivo que guarda; el avance mezcla archivos y tamaño, porque uno grande tarda más.
+  const bytes = take.reduce((a, x) => a + x.size, 0) || 1, size = new Map(take.map((x) => [x.f, x.size]));
+  let done = 0, sum = 0, tail = '', told = 0;
+  const count = (out) => {
+    const lines = (tail + out).split('\n'); tail = lines.pop();
+    for (const l of lines) { const f = l.match(/^add '(.*)'\r?$/)?.[1]; if (f !== undefined) { done++; sum += size.get(f) ?? 0; } }
+    if (Date.now() - told > 120) { told = Date.now(); onStep({ phase: 'copy', done, total: take.length, part: (done / take.length + sum / bytes) / 2 }); }
+  };
+  if (take.length) onStep({ phase: 'copy', done: 0, total: take.length, part: 0 });
+  if (take.length) await call(dir, ['--literal-pathspecs', 'add', '--verbose', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], take.map((x) => x.f).join('\0'), count).catch(tolerate);
+  onStep({ phase: 'save' });
   if (first || (await git(dir, 'diff', '--cached', '--name-only'))) await git(dir, 'commit', '--allow-empty', '--no-verify', '-q', '-m', first ? 'Estado inicial' : 'Cambios tuyos');
+  const heavy = rest.filter((x) => !x.skip && x.size <= HEAVY_MAX);
+  fs.writeFileSync(file, JSON.stringify({ max, heavy: heavy.map((x) => [x.f, x.size]), left: summary(rest.filter((x) => x.skip || x.size > HEAVY_MAX)) }));
+}
+// Git en Windows no guarda bien archivos de más de 4 GB, y a partir de 2 ya no compensa copiarlos.
+const HEAVY_MAX = 2e9;
+function summary(list) {
   const dirs = {};
-  for (const x of rest) { const d = path.posix.dirname(x.f.replace(/\/$/, '')).split('/').slice(0, 3).join('/'); dirs[d] = (dirs[d] ?? 0) + 1; }
-  fs.writeFileSync(file, JSON.stringify({ max, left: { count: rest.length, bytes: rest.reduce((a, x) => a + x.size, 0), dirs: Object.entries(dirs).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([d]) => d) } }));
+  for (const x of list) { const d = path.posix.dirname(x.f.replace(/\/$/, '')).split('/').slice(0, 3).join('/'); dirs[d] = (dirs[d] ?? 0) + 1; }
+  return { count: list.length, big: list.filter((x) => !x.skip).length, bytes: list.reduce((a, x) => a + x.size, 0), dirs: Object.entries(dirs).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([d]) => d) };
 }
 
-export async function addWorktree(repo, dir, branch) {
-  await snapshot(repo);
+/*
+ * Archivos pesados de una carpeta sin git. No entran en su historial, pero cada copia de trabajo los lleva.
+ * La copia recuerda cómo eran; si una IA cambia uno, ese sí se guarda en el commit de su tarea.
+ */
+const stat = (f) => { try { const s = fs.lstatSync(f); return s.isFile() ? [s.size, s.mtimeMs] : null; } catch { return null; } };
+const same = (a, b) => !!a && !!b && a[0] === b[0] && Math.abs(a[1] - b[1]) < 2;
+const listed = async (wt) => { try { return path.join(await git(wt, 'rev-parse', '--absolute-git-dir'), 'pesados.json'); } catch { return ''; } };
+const readHeavy = async (wt) => { try { return JSON.parse(fs.readFileSync(await listed(wt), 'utf8')); } catch { return null; } };
+const quoted = (f) => `"/${f.replace(/[\\*?[\]]/g, '\\$&').replace(/["\\]/g, '\\$&')}"`;
+
+async function bring(repo, wt, onStep) {
+  const gitdir = apart.get(repo);
+  if (!gitdir) return;
+  const { heavy = [], left: out } = JSON.parse(fs.readFileSync(path.join(gitdir, 'linkais.json'), 'utf8'));
+  const total = heavy.reduce((a, [, n]) => a + n, 0), disk = await fs.promises.statfs(wt);
+  const fits = disk.bavail * disk.bsize - total > 10e9;
+  const files = {};
+  if (fits && heavy.length) {
+    // Fuera de git en esta copia, también si es una IA quien lo ejecuta. Y su contenido no se compara línea a línea.
+    const skip = path.join(path.dirname(await listed(wt)), 'pesados-excluidos');
+    fs.writeFileSync(skip, heavy.map(([f]) => `/${f.replace(/[\\*?[\]]/g, '\\$&').replace(/ $/, '\\ ')}`).join('\n'));
+    fs.writeFileSync(path.join(gitdir, 'info', 'attributes'), heavy.map(([f]) => `${quoted(f)} -diff`).join('\n'));
+    await git(repo, 'config', 'extensions.worktreeConfig', 'true');
+    await git(wt, 'config', '--worktree', 'core.excludesFile', skip.replaceAll('\\', '/'));
+    let done = 0, sum = 0, told = 0;
+    const queue = [...heavy];
+    onStep({ phase: 'heavy', done, total: heavy.length, part: 0 });
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let x; (x = queue.shift());) {
+        files[x[0]] = await copyHeavy(repo, wt, x[0]);
+        done++; sum += x[1];
+        if (Date.now() - told > 120) { told = Date.now(); onStep({ phase: 'heavy', done, total: heavy.length, part: sum / (total || 1) }); }
+      }
+    }));
+  }
+  const missing = Object.keys(files).filter((f) => !files[f]).map((f) => ({ f, size: 0 }));
+  const left = !fits && heavy.length ? summary([...heavy.map(([f, size]) => ({ f, size }))]) : missing.length ? summary(missing) : out;
+  fs.writeFileSync(await listed(wt), JSON.stringify({ files: Object.fromEntries(Object.entries(files).filter(([, v]) => v)), left, noRoom: !fits && heavy.length > 0 }));
+}
+/** Copia un archivo y devuelve cómo es el original y cómo queda la copia; `null` si no se puede leer. */
+async function copyHeavy(repo, wt, f) {
+  const from = path.join(repo, f), to = path.join(wt, f), was = stat(from);
+  if (!was) return null;
+  try {
+    await fs.promises.mkdir(path.dirname(to), { recursive: true });
+    await fs.promises.copyFile(from, to);
+    return { from: was, to: stat(to) };
+  } catch (e) { if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT'].includes(e.code)) return null; throw e; }
+}
+const pathspec = (dir, args, files) => call(dir, ['--literal-pathspecs', ...args, '--pathspec-from-file=-', '--pathspec-file-nul'], files.join('\0'));
+
+/** Lo que a una copia le falta y si lleva archivos pesados. `null` en los repositorios normales. */
+export async function extras(repo, wt) {
+  if (!apart.get(repo)) return null;
+  const h = await readHeavy(wt);
+  return h ? { ...h.left, heavy: Object.keys(h.files).length, noRoom: h.noRoom } : { ...left(repo), heavy: 0 };
+}
+
+export async function addWorktree(repo, dir, branch, onStep = () => {}) {
+  await snapshot(repo, onStep);
   const base = await git(repo, 'branch', '--show-current');
   if (!base) throw new Error('El proyecto no está en ninguna rama (detached HEAD).');
   const sha = await git(repo, 'rev-parse', 'HEAD');
   fs.mkdirSync(path.dirname(dir), { recursive: true });
+  onStep({ phase: 'tree' });
   await git(repo, 'worktree', 'add', '-b', branch, dir, sha);
+  try { await bring(repo, dir, onStep); } catch (e) {
+    await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {});
+    throw new Error(`No he podido preparar la copia de trabajo. ${e.message}`);
+  }
   return { base, sha };
 }
 
 export async function commitAll(wt, message) {
+  const h = await readHeavy(wt);
+  const changed = h ? Object.keys(h.files).filter((f) => { const now = stat(path.join(wt, f)); return now && !same(now, h.files[f].to); }) : [];
+  if (changed.length) await pathspec(wt, ['add', '-f'], changed);
   await git(wt, 'add', '-A');
   if (!(await git(wt, 'status', '--porcelain'))) return null;
   await git(wt, 'commit', '-m', message);
@@ -121,22 +205,47 @@ export async function commitAll(wt, message) {
 }
 
 // Solo se usa en copias creadas por la plataforma: descarta lo que dejó a medias un intento interrumpido.
-export async function resetWorktree(wt) {
+export async function resetWorktree(wt, repo) {
   await git(wt, 'reset', '--hard');
   await git(wt, 'clean', '-fd');
+  const h = await readHeavy(wt);
+  if (!h) return;
+  const off = Object.keys(h.files).filter((f) => !same(stat(path.join(wt, f)), h.files[f].to));
+  if (!off.length) return;
+  const saved = new Set((await git(wt, 'ls-files', '-z')).split('\0'));
+  for (const f of off) if (!saved.has(f)) h.files[f] = (await copyHeavy(repo, wt, f)) ?? h.files[f];
+  fs.writeFileSync(await listed(wt), JSON.stringify(h));
 }
+
+const move = (a, b) => {
+  fs.mkdirSync(path.dirname(b), { recursive: true });
+  try { fs.renameSync(a, b); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.copyFileSync(a, b); fs.rmSync(a); }
+};
 
 export async function mergeRun(repo, run) {
   await snapshot(repo);
   const cur = await git(repo, 'branch', '--show-current');
   if (cur !== run.base) throw new Error(`El proyecto está en la rama «${cur}» y este trabajo salió de «${run.base}». Cambia de rama y vuelve a intentarlo.`);
   if (await git(repo, 'status', '--porcelain', '--untracked-files=no')) throw new Error('Tienes cambios sin guardar en el proyecto. Haz commit o guárdalos antes de integrar.');
+  // Un archivo pesado tuyo solo se cambia si sigue como estaba al empezar, y antes se guarda el original.
+  const h = apart.get(repo) && await readHeavy(run.worktree), moved = [];
+  const safe = h && path.join(apart.get(repo), 'antes', String(run.id ?? run.branch.replace(/\W/g, '-')));
+  const back = () => { for (const [a, b] of moved.splice(0).reverse()) { fs.rmSync(a, { force: true }); move(b, a); } };
   try {
+    if (h) {
+      const tracked = new Set((await git(repo, 'ls-files', '-z')).split('\0'));
+      const news = (await git(repo, 'diff', '--name-only', '-z', '--diff-filter=A', run.base_sha, run.branch)).split('\0').filter((f) => h.files[f] && !tracked.has(f));
+      const mine = news.filter((f) => { const now = stat(path.join(repo, f)); return now && !same(now, h.files[f].from); });
+      if (mine.length) throw new Error(`Has cambiado ${mine.map((f) => `«${f}»`).slice(0, 5).join(', ')} mientras las IAs trabajaban en ${mine.length === 1 ? 'él' : 'ellos'}.`);
+      for (const f of news) if (stat(path.join(repo, f))) { const a = path.join(repo, f), b = path.join(safe, f); move(a, b); moved.push([a, b]); }
+    }
     await git(repo, 'merge', '--no-ff', '-m', `Integra: ${run.title}`, run.branch);
   } catch (e) {
     await git(repo, 'merge', '--abort').catch(() => {});
+    back();
     throw new Error(`No se ha podido integrar y el proyecto queda como estaba. ${e.message}`);
   }
+  return moved.length ? { count: moved.length, dir: safe } : null;
 }
 
 export async function removeWorktree(repo, run, { force = false } = {}) {
