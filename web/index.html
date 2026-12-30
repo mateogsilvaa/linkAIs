@@ -54,7 +54,7 @@
       <h1 data-en="Claude and Codex, on the same team">Claude y Codex, en el mismo equipo</h1>
       <p data-en="Ask for something big. One AI writes, the other reviews, and your folder does not change until you say so. It works with the subscriptions you already have.">Pide algo grande. Una IA escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
       <div class="btns">
-        <a class="btn big" href="#instalar" data-en="Install LinkAIs">Instalar LinkAIs</a>
+        <a class="btn big" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a>
         <a class="btn big quiet" href="https://github.com/mateogsilvaa/linkAIs" data-en="Read the code">Ver el código</a>
       </div>
       <p class="fine" data-en="Free and open source, for Windows 10 and 11.">Gratis y de código abierto, para Windows 10 y 11.</p>
@@ -145,15 +145,21 @@
   <section id="instalar" class="wrap">
     <div class="glass install">
       <div>
-        <h2 data-en="Install it with five commands">Instálala con cinco comandos</h2>
-        <p data-en="You need Node 24 or later, git, and Codex CLI with your session open. Then open <code>http://localhost:4317</code>.">Necesitas Node 24 o superior, git y Codex CLI con tu sesión iniciada. Después abre <code>http://localhost:4317</code>.</p>
-        <p data-en="For the app with its own window, install Rust and run <code>npm run app:build</code>. The app is only in Spanish for now.">Para tener la app con su propia ventana, instala Rust y ejecuta <code>npm run app:build</code>. Por ahora la app está solo en español.</p>
+        <h2 data-en="Download it and open it">Descárgala y ábrela</h2>
+        <p data-en="Extract the whole ZIP and open <code>LinkAIs.exe</code>. It brings its own Node. You need git, Claude Code and Codex CLI installed, with your sessions open.">Extrae todo el ZIP y abre <code>LinkAIs.exe</code>. Ya trae Node. Necesitas git, Claude Code y Codex CLI instalados, con tus sesiones iniciadas.</p>
+        <p data-en="It is not signed, so Windows or your antivirus may warn you. If you would rather not run it, start LinkAIs from the code.">No está firmado, así que Windows o tu antivirus pueden avisarte. Si prefieres no ejecutarlo, arranca LinkAIs desde el código.</p>
+        <div class="btns"><a class="btn big" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a></div>
       </div>
+      <div>
+        <h3 data-en="Or from the code">O desde el código</h3>
+        <p data-en="You need Node 24 or later, git, and Codex CLI with your session open. Then open <code>http://localhost:4317</code>.">Necesitas Node 24 o superior, git y Codex CLI con tu sesión iniciada. Después abre <code>http://localhost:4317</code>.</p>
+        <p data-en="The app is only in Spanish for now.">Por ahora la app está solo en español.</p>
       <div class="code"><pre id="cmd"><code>git clone https://github.com/mateogsilvaa/linkAIs.git
 cd linkAIs
 npm install
 npm run claude:login
 npm start</code></pre><button id="copy" class="btn" type="button"></button></div>
+      </div>
     </div>
   </section>
 

@@ -4,5 +4,6 @@ data/
 .env*
 app/target/
 LinkAIs.exe
+web/descargas/
 WebView2Loader.dll
 .claude/settings.local.json

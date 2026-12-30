@@ -1,4 +1,4 @@
-param([string]$Exe, [string]$Png)
+param([string]$Exe, [string]$Png, [string]$Version)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -34,4 +34,27 @@ foreach ($s in $sizes) {
 $src.Dispose()
 $d = $group.ToArray()
 if (-not [Res]::UpdateResource($h, [IntPtr]14, [IntPtr]1, 0, $d, $d.Length)) { throw 'Icono no escrito' }
+# Ficha del programa: lo que Windows enseña en Propiedades > Detalles.
+function New-Block([string]$Key, [byte[]]$Value, [int]$Count, [int]$Type, [byte[][]]$Children) {
+  $m = New-Object IO.MemoryStream; $b = New-Object IO.BinaryWriter $m
+  $b.Write([uint16]0); $b.Write([uint16]$Count); $b.Write([uint16]$Type)
+  $b.Write([Text.Encoding]::Unicode.GetBytes($Key + [char]0))
+  while ($m.Length % 4) { $b.Write([byte]0) }
+  if ($Value) { $b.Write($Value) }
+  foreach ($c in $Children) { while ($m.Length % 4) { $b.Write([byte]0) }; $b.Write($c) }
+  $r = $m.ToArray(); [BitConverter]::GetBytes([uint16]$r.Length).CopyTo($r, 0)
+  return ,$r
+}
+$n = [int[]]($Version.Split('.')) + 0
+$hi = [uint32]($n[0] * 65536 + $n[1]); $lo = [uint32]($n[2] * 65536)
+$fixed = New-Object IO.MemoryStream; $fw = New-Object IO.BinaryWriter $fixed
+foreach ($v in 4277077181, 65536, $hi, $lo, $hi, $lo, 63, 0, 262148, 1, 0, 0, 0) { $fw.Write([uint32]$v) }
+$texts = [ordered]@{ CompanyName = 'mateogsilvaa'; FileDescription = 'LinkAIs'; FileVersion = $Version; InternalName = 'LinkAIs'
+  LegalCopyright = 'MIT License'; OriginalFilename = 'LinkAIs.exe'; ProductName = 'LinkAIs'; ProductVersion = $Version }
+$strings = [byte[][]]@($texts.GetEnumerator() | ForEach-Object { ,(New-Block $_.Key ([Text.Encoding]::Unicode.GetBytes($_.Value + [char]0)) ($_.Value.Length + 1) 1 $null) })
+$table = New-Block '040904B0' $null 0 1 $strings
+$info = New-Block 'StringFileInfo' $null 0 1 (,$table)
+$var = New-Block 'VarFileInfo' $null 0 1 (,(New-Block 'Translation' ([byte[]](9, 4, 176, 4)) 4 0 $null))
+$ver = New-Block 'VS_VERSION_INFO' $fixed.ToArray() 52 0 ([byte[][]]($info, $var))
+if (-not [Res]::UpdateResource($h, [IntPtr]16, [IntPtr]1, 0, $ver, $ver.Length)) { throw 'Ficha no escrita' }
 if (-not [Res]::EndUpdateResource($h, $false)) { throw 'Icono no guardado' }

@@ -98,7 +98,7 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 
 | | |
 |---|---|
-| **Qué ejecutas** | El código de este repositorio. No hay instalador ni un `.exe` ya hecho: la ventana la compilas tú. |
+| **Qué ejecutas** | El código de este repositorio. La ventana la puedes compilar tú. La descarga de la web lleva el mismo código, ya compilado y con Node. No está firmada, así que Windows o tu antivirus pueden avisarte. |
 | **Dependencias** | Una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). |
 | **Tus contraseñas** | No se piden nunca. Inicias sesión en los programas oficiales de Claude y Codex, y LinkAIs los ejecuta. |
 | **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. |

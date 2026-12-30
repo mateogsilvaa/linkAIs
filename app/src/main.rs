@@ -51,15 +51,10 @@ fn ask(text: &str, flags: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(TITLE).as_ptr(), flags | MB_SETFOREGROUND) }
 }
 
-/// Carpeta de la plataforma: junto al programa o, si se ha movido, donde se compiló.
+/// Carpeta de la plataforma: la del programa o una por encima.
 fn root() -> Option<PathBuf> {
-    let has = |d: &Path| d.join("src/server.js").is_file();
     let exe = env::current_exe().ok()?;
-    if let Some(d) = exe.ancestors().skip(1).find(|d| has(d)) {
-        return Some(d.to_path_buf());
-    }
-    let built = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
-    has(built).then(|| built.to_path_buf())
+    exe.ancestors().skip(1).find(|d| d.join("src/server.js").is_file()).map(Path::to_path_buf)
 }
 
 fn probe(port: u16) -> Found {
@@ -92,7 +87,9 @@ fn job() -> HANDLE {
 fn start_engine(root: &Path, home: &Path) -> Result<Child, String> {
     let log = fs::File::create(home.join("app.log")).map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let child = Command::new("node")
+    // La descarga trae su propio Node; desde el código se usa el instalado.
+    let own = root.join("runtime").join("node.exe");
+    let child = Command::new(if own.is_file() { own } else { PathBuf::from("node") })
         .arg("src/server.js")
         .current_dir(root)
         .stdin(Stdio::null())
@@ -138,7 +135,7 @@ fn main() {
     let home = env::var_os("AIP_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default()).join(".aiplatform"));
     let _ = fs::create_dir_all(&home);
     let Some(root) = root() else {
-        ask("No encuentro la carpeta de LinkAIs. Deja LinkAIs.exe dentro de ella y crea un acceso directo si lo quieres en otro sitio.", MB_ICONERROR);
+        ask("No encuentro la carpeta de LinkAIs. Si lo has descargado, extrae primero todo el ZIP. Deja LinkAIs.exe dentro de su carpeta y crea un acceso directo si lo quieres en otro sitio.", MB_ICONERROR);
         return;
     };
 

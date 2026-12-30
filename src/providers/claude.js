@@ -7,7 +7,15 @@ import { runJsonl, ask } from '../proc.js';
 import { CLAUDE_MODELS } from '../config.js';
 import { claudeConfig } from '../connections.js';
 
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+// El de este proyecto o, en la versión descargada, el Claude Code que ya tengas instalado.
+const PKG = 'node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+function bin() {
+  const places = [path.join(path.dirname(fileURLToPath(import.meta.url)), '../..', PKG), path.join(os.homedir(), '.local/bin/claude.exe'),
+    ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).flatMap((d) => [path.join(d, 'claude.exe'), path.join(d, PKG)])];
+  const found = places.find((p) => fs.existsSync(p));
+  if (!found) throw new Error('No encuentro Claude Code. Instálalo, inicia sesión y vuelve a abrir LinkAIs.');
+  return found;
+}
 const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
 
 // Claude no tiene sandbox en Windows: fuera de esta lista solo pasan los comandos que Claude Code considera de solo lectura.
@@ -36,7 +44,7 @@ export const claude = {
     const mcpFile = connections.length ? path.join(os.tmpdir(), `aip-${randomUUID()}.json`) : null;
     if (mcpFile) { fs.writeFileSync(mcpFile, JSON.stringify(claudeConfig(connections)), { mode: 0o600 }); args.push('--mcp-config', mcpFile); }
     let result;
-    const { code, stderr } = await runJsonl(BIN, args, {
+    const { code, stderr } = await runJsonl(bin(), args, {
       cwd, input: prompt, signal,
       onJson(m) {
         if (m.type === 'assistant') {
@@ -74,7 +82,7 @@ export const claude = {
   },
 
   async quota() {
-    const res = await ask(BIN, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence'], {
+    const res = await ask(bin(), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence'], {
       first: [
         { type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } },
         { type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage' } },

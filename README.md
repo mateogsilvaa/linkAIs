@@ -98,7 +98,7 @@ Letting AIs loose on your code deserves a straight answer.
 
 | | |
 |---|---|
-| **What you run** | The source in this repository. There is no installer and no ready-made `.exe`: you build the window yourself. |
+| **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. It is not signed, so Windows or your antivirus may warn you. |
 | **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. |
 | **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
 | **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. |

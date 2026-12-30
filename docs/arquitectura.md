@@ -132,7 +132,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 3. **Sin una de las dos IAs no hay revisión cruzada.** Revisa la misma que hizo el cambio. El panel lo marca como autorrevisión en la tarea, antes de integrar y en la ventana de cambios, y no cuenta como acierto en los resultados.
 4. **En cambios muy grandes,** quien revisa recibe solo los primeros 120.000 caracteres, aunque puede leer los archivos.
 5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
-6. **`LinkAIs.exe` no se puede repartir suelto:** necesita estar en esta carpeta, y tener Node, git, Codex y las sesiones iniciadas.
+6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`.
 7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. La versión de Claude está fijada; la de Codex es la instalada (0.180.0 al probarlo).
 8. **Sin probar:** los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
 9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.
@@ -144,6 +144,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 | `npm start` | Arranca el motor para usarlo en el navegador |
 | `npm test` | Pasa las pruebas |
 | `npm run app:build` | Compila `LinkAIs.exe` (necesita Rust) |
+| `npm run app:zip` | Prepara la descarga de la web (después de `app:build`) |
 | `npm run claude:login` | Vuelve a iniciar sesión en Claude |
 
 Variables opcionales: `AIP_HOME` (carpeta de datos), `AIP_PORT` (puerto), `AIP_OLLAMA` (dirección de Ollama) y `AIP_LOCAL_DEEP`, `AIP_LOCAL_FAST` y `AIP_LOCAL_EMBED` (modelos locales).
