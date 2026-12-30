@@ -72,7 +72,8 @@ LinkAIs.exe (Rust)  o  navegador
 Motor en Node (src/server.js)  ──  SQLite (~/.aiplatform/aiplatform.db)
         ├── claude.exe      suscripción de Claude
         ├── codex           suscripción de ChatGPT
-        ├── Ollama          IAs locales
+        ├── Ollama y LM Studio   IAs locales
+        ├── whisper.cpp     dictado
         └── git             ramas y copias de trabajo
 
 Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  el mismo motor
@@ -82,6 +83,13 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 - **Panel:** HTML, CSS y JavaScript sin framework ni compilación. Recibe los cambios en directo por SSE.
 - **Ventana:** Rust con `tao`, `wry` y WebView2. Es la carcasa: arranca el motor, que sigue siendo Node.
 
+### IA local y voz
+
+- **Detección.** Se pregunta a Ollama (11434) y a LM Studio (1234), siempre en este ordenador. Si no eliges modelos, para contestar se usa el que ya esté abierto o el mayor que quepa en la mitad de la memoria, y para redactar el más ligero.
+- **Hablar con ella.** El mensaje lleva `to: 'local'`. Contesta en la misma conversación, así que Claude y Codex lo leen después como cualquier otro mensaje.
+- **Contexto.** Con `to: 'context'` escribe un documento en Markdown con la conversación, las decisiones y los archivos relacionados. Solo hay uno activo por proyecto, y entra entero en las instrucciones de quien coordina, avisando de que lo ha escrito un modelo pequeño.
+- **Dictado.** El navegador graba, lo convierte a WAV de 16 kHz y lo envía a `/api/projects/:id/voice`. whisper.cpp lo transcribe con el nombre del proyecto y términos técnicos como pista, y el audio se borra. En un i7-14700HX, 14 segundos de audio tardan unos 3,5. Con el modelo grande el texto salió igual y tardó 9,5.
+
 ### Archivos
 
 | Ruta | Qué contiene |
@@ -89,7 +97,8 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/server.js` | Servidor, API y comprobaciones de origen |
 | `src/orchestrator.js` | Planes, ejecución, revisión, pausas e integración |
 | `src/prompts.js` | Instrucciones para las IAs y formato de sus respuestas |
-| `src/providers/` | Cómo se llama a Claude, a Codex y a Ollama |
+| `src/providers/` | Cómo se llama a Claude, a Codex y a las IAs locales (Ollama y LM Studio) |
+| `src/voice.js` | Dictado: descarga comprobada de whisper.cpp y transcripción |
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
@@ -97,7 +106,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/git.js` | Ramas, copias de trabajo e integración |
 | `src/remote.js` | Acceso desde el móvil: enlace, códigos, móviles vinculados y arranque con Windows |
 | `src/db.js`, `src/config.js`, `src/proc.js` | Base de datos, valores por defecto y procesos |
-| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `tour.js` (tutorial), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
+| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `talk.js` (micrófono e IA local), `tour.js` (tutorial), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
 | `src/update.js` | Recarga la pantalla y reinicia el motor cuando hay una versión nueva |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |
@@ -160,4 +169,4 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 | `npm run app:zip` | Prepara la descarga de la web (después de `app:build`) |
 | `npm run claude:login` | Vuelve a iniciar sesión en Claude |
 
-Variables opcionales: `AIP_HOME` (carpeta de datos), `AIP_PORT` (puerto), `AIP_OLLAMA` (dirección de Ollama) y `AIP_LOCAL_DEEP`, `AIP_LOCAL_FAST` y `AIP_LOCAL_EMBED` (modelos locales).
+Variables opcionales: `AIP_HOME` (carpeta de datos), `AIP_PORT` (puerto), `AIP_OLLAMA` y `AIP_LMSTUDIO` (direcciones de cada programa), `AIP_LMSTUDIO_TOKEN` (si LM Studio pide clave) y `AIP_LOCAL_DEEP`, `AIP_LOCAL_FAST` y `AIP_LOCAL_EMBED` (modelos locales).

@@ -129,7 +129,7 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     try {
       for (let m; (m = box2()[0]);) {
         const drop = () => store.set('outbox', box2().filter((x) => x.id !== m.id));
-        try { await api('POST', `/api/projects/${m.projectId}/messages`, { id: m.id, text: m.text }, 10_000); drop(); sent++; } catch (e) {
+        try { await api('POST', `/api/projects/${m.projectId}/messages`, { id: m.id, text: m.text, to: m.to }, 10_000); drop(); sent++; } catch (e) {
           if (e.away || e.status === 401) break;
           drop();
           const d = store.get('drafts', {}); d[m.projectId] = [d[m.projectId], m.text].filter(Boolean).join('\n\n'); store.set('drafts', d);
@@ -141,8 +141,8 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     render();
     return sent;
   }
-  function queue(projectId, text) {
-    store.set('outbox', [...box2(), { id: crypto.randomUUID(), projectId, text, at: Date.now() }]);
+  function queue(projectId, text, to) {
+    store.set('outbox', [...box2(), { id: crypto.randomUUID(), projectId, text, to, at: Date.now() }]);
     render(true);
     return flush();
   }

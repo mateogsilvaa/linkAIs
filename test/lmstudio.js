@@ -1,0 +1,9 @@
+// LM Studio simulado según su documentación (REST v1 + compat).
+import http from 'node:http';
+const ev=(r,d)=>r.write(`event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`);
+export const fakeLm=(o={})=>{const seen=[];let loaded=o.loaded??0;const s=http.createServer(async(q,r)=>{let b='';for await(const c of q)b+=c;b=b?JSON.parse(b):null;seen.push({url:q.url,b});const j=(x,c=200)=>{r.writeHead(c,{'content-type':'application/json'});r.end(JSON.stringify(x))};
+ if(o.locked)return j({error:{message:'invalid token'}},401);
+ if(q.url==='/api/v1/models')return j({models:[{type:'llm',key:'google/gemma-4-12b',display_name:'Gemma 4 12B',size_bytes:7.6e9,loaded_instances:loaded?[{id:'x',config:{context_length:loaded}}]:[],max_context_length:131072,capabilities:{reasoning:{allowed_options:['off','on'],default:'on'}}},{type:'embedding',key:'nomic-embed',display_name:'Nomic',size_bytes:1e8,loaded_instances:[],max_context_length:2048},{type:'decision',key:'d',display_name:'D'}]});
+ if(q.url==='/api/v1/chat'){r.writeHead(200,{'content-type':'text/event-stream'});ev(r,{type:'chat.start'});if(!loaded){ev(r,{type:'model_load.start'});ev(r,{type:'model_load.end'});loaded=b.context_length}const t=o.text??'Hola, soy ñandú.';const raw=Buffer.from(`event: message.delta\ndata: ${JSON.stringify({type:'message.delta',content:t})}\n\n`);const cut=raw.indexOf(Buffer.from('ñ'))+1;r.write(raw.subarray(0,cut||5));await new Promise(k=>setTimeout(k,20));r.write(raw.subarray(cut||5));if(o.cut)return r.destroy();ev(r,{type:'chat.end',result:{output:[{type:'reasoning',content:'mm'},{type:'message',content:t}],stats:{input_tokens:12,total_output_tokens:7}}});return r.end()}
+ if(q.url==='/v1/embeddings')return j({data:b.input.map((x,i)=>({index:i,embedding:[x.length,1]})).reverse()});
+ j({error:'no'},404)});return {s,seen,listen:(p=0)=>new Promise(k=>s.listen(p,'127.0.0.1',()=>k(s.address().port)))}};

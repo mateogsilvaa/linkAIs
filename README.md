@@ -30,10 +30,13 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🔍 **They review each other.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs tells you there was no cross-review.
 - 🧪 **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
 - 🔋 **Your quota lasts.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
+- ⚡ **It goes in parallel.** Research runs side by side and big tasks are split between subagents. If you ask for something else halfway, it joins the job in progress.
+- 👥 **Several accounts.** Add your work account next to your personal one and choose which one each project uses.
+- 🎙️ **Talk instead of typing.** On the PC and on the phone. Your voice becomes text on your own computer and is never sent out.
 - 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
 - 📁 **Any folder works.** Git repositories and plain folders, large files included.
 - 🧠 **It learns.** It remembers your decisions and which AI gets each kind of task right.
-- 💻 **Local AIs, if you want them.** With [Ollama](https://ollama.com) they search your code, tidy up your requests and answer when you run out of quota.
+- 💻 **Local AIs, if you want them.** Open [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) and LinkAIs finds your models. Chat with them for free, or ask them for a Markdown brief that Claude and Codex will read. They also search your code and tidy up your requests.
 
 <table>
 <tr>
@@ -80,6 +83,28 @@ winget install MartinStorsjo.LLVM-MinGW.UCRT
 </details>
 
 <details>
+<summary><b>Connect LM Studio or Ollama</b></summary>
+<br>
+
+With Ollama there is nothing to do: if it is running, LinkAIs uses it. With LM Studio:
+
+1. Download a model. With 16 GB of memory, one of 4 to 6 GB works well.
+2. Open the **Developer** tab and turn on **Start server**.
+3. In LinkAIs, click **IA local**. Your models appear by themselves, and you can choose which one does each job.
+
+To talk to the local AI, click the logo next to the message box and choose **IA local** or **Preparar contexto**.
+
+</details>
+
+<details>
+<summary><b>Talk instead of typing</b></summary>
+<br>
+
+Click the microphone on your PC and accept the download, once: 199 MB. It is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with its small model, from their official pages, and LinkAIs checks both files before using them. From then on the microphone also works on your phone. You always see the text before sending it.
+
+</details>
+
+<details>
 <summary><b>Connect your phone</b></summary>
 <br>
 
@@ -99,9 +124,9 @@ Letting AIs loose on your code deserves a straight answer.
 | | |
 |---|---|
 | **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. It is not signed, so Windows or your antivirus may warn you. |
-| **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. |
+| **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. If you turn on dictation, it also downloads whisper.cpp from GitHub and its model from Hugging Face. |
 | **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
-| **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. |
+| **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. Local AIs and dictation send nothing out. |
 | **Telemetry** | None in LinkAIs. There is no LinkAIs account or server. |
 | **Network** | It listens only on your own computer and rejects requests from other websites. Phone access is off until you turn it on. Even then it goes through your private Tailscale network, and only the phones you link get in. |
 | **Your files** | The AIs edit a separate copy. Your folder changes when you merge. |

@@ -27,7 +27,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
   const active = new Map(); // runId -> AbortController
   const chatting = new Map(); // projectId -> AbortController
-  const search = providers.local?.embed && createSearch({ db, embed: (i, s) => providers.local.embed(i, s) });
+  const search = providers.local?.embed && createSearch({ db, embed: (i, s) => providers.local.embed(i, s), embedder: providers.local.embedder });
   const doing = new Map(); // tarea -> qué está haciendo, para quien abra la app a mitad
   let closing = false;
   const locks = new Set(); // proyectos con una operación de git en curso
@@ -46,6 +46,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     db.update('runs', r.id, { status: 'paused', error: 'La plataforma se cerró mientras trabajaba. Lo que llevaba hecho sigue ahí.' });
     for (const t of db.tasks(r.id)) if (t.status === 'running') db.update('tasks', t.id, { status: 'pending' });
   }
+
+  /** Contextos que las IAs grandes tienen que leer enteros. */
+  const contexts = (projectId) => db.all("SELECT * FROM messages WHERE project_id=? AND json_extract(meta,'$.context')=1 AND json_extract(meta,'$.use')=1 ORDER BY id DESC", projectId);
 
   async function team(project) {
     return (await Promise.all(Object.values(providers).map(async (p) => {
@@ -161,35 +164,61 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     }
   }
 
-  async function chat(projectId, text) {
+  /** La IA local contesta, o prepara un contexto, con lo último de la conversación que le quepa. */
+  async function askLocal(project, text, kind, ctl, stage) {
+    const room = await providers.local.room?.() ?? 30_000;
+    let left = room * 0.45;
+    const recent = [];
+    for (const m of db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 20', project.id)) {
+      if (m.author === 'plan' || (kind === 'context' && m.meta?.to === 'context') || m.meta?.context) continue;
+      const line = `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 2000)}`;
+      if (recent.length && line.length > left) break;
+      left -= line.length; recent.unshift(line.slice(0, room * 0.45));
+    }
+    const files = await hintsFor(project, project.path, text, ctl.signal);
+    stage('pensar');
+    const history = recent.join('\n\n'), context = kind === 'context';
+    return call('local', { cwd: project.path, mode: 'read', cite: `${text}\n${files.slice(0, context ? 6 : 4).map((f) => f.file).join('\n')}`,
+      prompt: context ? P.contextPrompt({ project, history, topic: clip(text, 3000) }) : P.localAnswerPrompt({ project, history, asked: kind === 'local' }) },
+    { project, role: context ? 'contexto' : 'contestar', signal: ctl.signal });
+  }
+
+  /** `kind`: vacío para Claude y Codex, 'local' para hablar con la IA local o 'context' para que prepare un contexto. */
+  async function chat(projectId, text, kind = null) {
     const project = db.project(projectId);
     if (chatting.has(projectId)) throw new Error('Todavía estoy contestando al mensaje anterior.');
     const ctl = new AbortController();
     ctl.since = Date.now();
     const stage = (s) => { ctl.stage = s; changed(projectId); };
-    ctl.stage = 'buscar';
+    ctl.stage = 'buscar'; ctl.kind = kind;
     chatting.set(projectId, ctl);
-    say(projectId, 'user', text);
+    say(projectId, 'user', text, kind ? { meta: { to: kind } } : {});
     try {
       const running = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
-      if (running && wantsStop(text)) return stop(running);
+      if (running && kind !== 'context' && wantsStop(text)) return stop(running);
+      if (kind) {
+        if (!(await providers.local.models()).length) throw new Error('La IA local no está en marcha. Abre Ollama o LM Studio y vuelve a intentarlo.');
+        const r = await askLocal(project, text, kind, ctl, stage);
+        if (kind === 'local') return say(projectId, 'local', r.text);
+        const body = r.text.replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, '$1').trim();
+        if (!body) throw new Error('La IA local no ha escrito nada. Vuelve a intentarlo.');
+        // Solo cuenta el último: dos contextos a la vez se contradirían.
+        for (const m of contexts(projectId)) db.update('messages', m.id, { meta: { ...m.meta, use: false } });
+        return say(projectId, 'local', body, { meta: { context: true, use: true } });
+      }
       const squad = await team(project);
       const free = (id) => squad.some((t) => t.id === id && !t.blocked);
       const lead = [project.settings.coordinator, other(project.settings.coordinator)].find(free);
       if (!lead && free('local')) {
         // Sin cuota no hay planes, pero la IA local puede seguir contestando.
-        const recent = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 8', projectId).reverse()
-          .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 1500)}`).join('\n\n');
-        const files = await hintsFor(project, project.path, text, ctl.signal);
-        stage('pensar');
-        const r = await call('local', { cwd: project.path, mode: 'read', cite: `${text}\n${files.slice(0, 4).map((f) => f.file).join('\n')}`, prompt: P.localAnswerPrompt({ project, history: recent }) }, { project, role: 'contestar', signal: ctl.signal });
+        const r = await askLocal(project, text, null, ctl, stage);
         return say(projectId, 'local', `${r.text}\n\nContesto yo porque Claude y Codex no están disponibles en este proyecto ahora mismo. Los planes necesitan al menos a una de las dos.`);
       }
       if (!lead) throw new Paused(squad.filter((t) => t.id !== 'local').map((t) => t.blocked).filter(Boolean).join('. ') || 'No hay ninguna IA disponible.');
       const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 5', projectId);
       const ready = runs.find((r) => r.status === 'ready');
       const history = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 16', projectId).reverse()
-        .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 3000)}`).join('\n\n');
+        .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${m.meta?.context ? '(preparó un documento de contexto)' : clip(m.text, 3000)}`).join('\n\n');
       const live = openRun(projectId), seen = live ?? ready;
       const cwd = seen?.worktree && fs.existsSync(seen.worktree) ? seen.worktree : project.path;
       if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
@@ -200,7 +229,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const { json } = await call(lead, {
         cwd, mode: 'read', schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
         model: lead === project.settings.coordinator ? project.settings.coordinatorModel : undefined,
-        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}): ${clip(r.summary, 300)}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
+        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, context: contexts(projectId)[0]?.text, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}): ${clip(r.summary, 300)}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
       }, ctx);
       for (const m of (json.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), lead);
       if (json.action === 'parar' || json.action === 'reanudar') {
@@ -384,11 +413,11 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   return {
     chat, work, normalizePlan,
     doing: (runs) => Object.fromEntries(runs.flatMap((r) => r.tasks).filter((t) => doing.has(t.id)).map((t) => [t.id, doing.get(t.id)])),
-    busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, since: c?.since ?? null }; },
+    busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, kind: c?.kind ?? null, since: c?.since ?? null }; },
     async improve(projectId, text) {
       const project = db.project(projectId);
       const fast = (await providers.local.models()).at(-1);
-      if (!fast) throw new Error('La IA local no está en marcha. Abre Ollama y vuelve a intentarlo.');
+      if (!fast) throw new Error('La IA local no está en marcha. Abre Ollama o LM Studio y vuelve a intentarlo.');
       try {
         return (await call('local', { model: fast.id, mode: 'read', writeMs: 90_000, prompt: P.improvePrompt({ project, text }) }, { project, role: 'redactar' })).text;
       } catch (e) {

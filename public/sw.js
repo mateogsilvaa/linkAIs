@@ -1,6 +1,6 @@
 // Guarda la app en el móvil para poder abrirla con el ordenador apagado. Los datos nunca pasan por aquí.
 const CACHE = 'linkais';
-const FILES = ['/', '/app.js', '/dom.js', '/icons.js', '/motion.js', '/phone.js', '/qr.js', '/tour.js', '/theme.js', '/style.css', '/archivo.woff2', '/icon.svg', '/icon-192.png', '/app.webmanifest'];
+const FILES = ['/', '/app.js', '/dom.js', '/icons.js', '/motion.js', '/phone.js', '/talk.js', '/qr.js', '/tour.js', '/theme.js', '/style.css', '/archivo.woff2', '/icon.svg', '/icon-192.png', '/app.webmanifest'];
 addEventListener('install', (e) => { skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); });
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 // Antes de recargar se trae la versión nueva entera, para no mezclar archivos de dos versiones.

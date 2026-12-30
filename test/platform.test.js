@@ -50,7 +50,7 @@ test('la carga de la IA local no cuenta en el límite de «Mejorar»', async (t)
   const ollama = createServer(async (q, r) => {
     for await (const _ of q);
     await new Promise((ok) => setTimeout(ok, q.url === '/api/generate' ? load : write));
-    r.end(JSON.stringify(q.url === '/api/chat' ? { model: 'm', message: { content: 'mejor' } } : {}));
+    r.end(JSON.stringify(q.url === '/api/chat' ? { model: 'm', message: { content: 'mejor' } } : q.url === '/api/tags' ? { models: [{ name: 'm', size: 1 }] } : {}));
   });
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
   t.after(() => { ollama.closeAllConnections(); ollama.close(); });

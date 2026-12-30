@@ -293,7 +293,7 @@ dialog.palette{padding:12px;margin-top:13vh;width:min(620px,calc(100vw - 24px))}
 @media(max-width:1339px){#tabs i-con{display:none}#tabs button{padding:0 13px}}
 @media(max-width:1180px){#brand{width:auto}#tabs i-con{display:none}#tabs button{padding:0 13px}body{grid-template-columns:260px minmax(0,1fr)}}
 @media(max-width:900px){
-  :root{--lost:0px;--keys:0px;--pan:0px;--top:calc(max(8px,env(safe-area-inset-top) + 2px) + var(--pan));--bot:calc(max(10px,env(safe-area-inset-bottom) - max(12px,var(--lost))));--bar:light-dark(#ffffffb8,#25232cb8)}
+  :root{--lost:0px;--keys:0px;--pan:0px;--top:calc(max(8px,env(safe-area-inset-top) + 2px) + var(--pan));--bot:calc(max(10px - min(8px,var(--lost)),env(safe-area-inset-bottom) - max(12px,var(--lost))));--bar:light-dark(#ffffffb8,#25232cb8)}
   body{display:block;padding:0}.wide-only{display:none}.narrow-only{display:inline-flex}
   /* iOS deja una franja abajo donde solo pinta el color de la página: el fondo se funde con él antes de llegar, y así no hay corte. */
   #aura{bottom:calc(var(--lost)*-1);--end:calc(100% - var(--lost) - 6px);-webkit-mask-image:linear-gradient(#000 calc(var(--end) - 210px),#0000 var(--end));mask-image:linear-gradient(#000 calc(var(--end) - 210px),#0000 var(--end))}#aura svg{filter:blur(26px)}
@@ -365,3 +365,15 @@ body.gated>:not(.gate,#aura,dialog,#toasts){display:none}body.gated{display:grid
 
 /* Cuentas */
 .accounts{margin-top:18px}.accounts h3{display:flex;align-items:center;gap:8px;margin:0}.accounts .mem li>span{display:grid;gap:2px}.accounts .mem small{color:var(--mute)}.accounts .mem small.bad{color:var(--bad)}.accounts .mem{margin-bottom:10px}.tank h2 small{font-size:14px;font-weight:600;color:var(--mute);margin-left:8px}
+
+/* Hablar, elegir quién contesta y contexto de la IA local */
+#plus{pointer-events:auto;max-width:912px;margin:0 auto 10px;padding:8px;border-radius:28px;display:grid;gap:2px;background:light-dark(#fffffff2,#2b2935f5);animation:rise .28s var(--soft)}#plus[hidden]{display:none}
+#plus button{display:flex;align-items:center;gap:13px;text-align:left;padding:8px 16px 8px 9px;border-radius:21px;min-height:56px;transition:background .2s}#plus button:is(:hover,:focus-visible):not(:disabled){background:var(--press)}#plus button:disabled{opacity:.5;cursor:default}
+#plus button>span:nth-child(2){flex:1;min-width:0;display:grid;line-height:1.3}#plus small{color:var(--mute);font-size:14.5px}#plus button>i-con{width:20px;height:20px}#plus .lamp i-con{width:19px;height:19px}
+#composer.to-local{box-shadow:0 18px 44px -18px var(--drop),inset 0 1px 0 var(--rim),0 0 0 2px var(--local-f)}
+#mic{--lvl:0;color:var(--mute)}#mic:hover{color:var(--ink)}#mic.on{overflow:visible;background:var(--bad-f);color:#fff}#mic.on::after{content:"";z-index:-1;opacity:.28;inset:0;background:var(--bad-f);border-radius:50%;scale:calc(1 + var(--lvl)*.75);transition:scale .09s linear}#mic.spin i-con{animation:spin 1.1s linear infinite}#mic:disabled{opacity:1}
+.hearing #count{color:var(--mute);font-variant-numeric:tabular-nums}
+.msg.user:has(.to){flex-direction:column;align-items:flex-end;gap:5px}.msg .to{color:var(--mute);font-size:14px}
+.context>header h3{display:flex;align-items:center;gap:10px}.context>header h3 i-con{width:20px;height:20px;color:var(--local)}.context .doc{padding:0 26px 6px;max-height:236px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,#0000);mask-image:linear-gradient(#000 60%,#0000)}.context .doc.open{max-height:none;-webkit-mask-image:none;mask-image:none}
+.phone h3{font-size:17px;margin:6px 0 10px}.apps li>span:first-child{display:grid}.apps .lamp{flex:none!important}
+@media(max-width:900px){.context .doc{padding:0 18px 6px}#mic{width:42px}#plus{border-radius:26px}#composer.to-local{box-shadow:0 0 0 2px var(--local-f)}}

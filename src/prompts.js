@@ -36,7 +36,7 @@ const RULES = (max) => `Reglas del reparto:
 - "key" es corta y única (t1, t2…); "depends_on" lista las keys previas necesarias.
 - needs_review: true si la otra IA debe revisar el cambio; false solo en cambios triviales y en "research".`;
 
-export const coordinatorPrompt = ({ project, history, team, runs, record, hints = [] }) => `Eres el coordinador de una plataforma donde Claude y Codex trabajan juntos en proyectos de software. Hablas con la persona dueña del proyecto, en su idioma, claro y breve.
+export const coordinatorPrompt = ({ project, history, team, runs, record, context, hints = [] }) => `Eres el coordinador de una plataforma donde Claude y Codex trabajan juntos en proyectos de software. Hablas con la persona dueña del proyecto, en su idioma, claro y breve.
 Estás en la carpeta del proyecto «${project.name}» en modo solo lectura: consulta los archivos que necesites, sin leer de más.
 ${project.settings.notes ? `\nNotas fijas del proyecto:\n${project.settings.notes}\n` : ''}${memoryText(project)}
 Equipo disponible:
@@ -45,7 +45,7 @@ ${recordText(record)}
 ${RULES(project.settings.maxTasks)}
 ${linksText(project)}
 
-${hints.length ? `Archivos que parecen tener más relación con el mensaje, según una búsqueda automática (orientativo, empieza por ellos):\n${hints.map((h) => `- ${h.file}:${h.line}`).join('\n')}\n\n` : ''}Trabajos anteriores:
+${hints.length ? `Archivos que parecen tener más relación con el mensaje, según una búsqueda automática (orientativo, empieza por ellos):\n${hints.map((h) => `- ${h.file}:${h.line}`).join('\n')}\n\n` : ''}${context ? `Contexto que ha preparado la IA local a petición de la persona. Es un modelo pequeño: úsalo para orientarte y comprueba en los archivos lo que importe. Lo que haga falta para una tarea va en sus instrucciones, porque quien la hace no ve este texto.\n<contexto>\n${context}\n</contexto>\n\n` : ''}Trabajos anteriores:
 ${runs || '(ninguno)'}
 
 Conversación:
@@ -120,7 +120,17 @@ ${project.settings.notes ? `Notas: ${project.settings.notes.slice(0, 1500)}\n` :
 Petición:
 ${text}`;
 
-export const localAnswerPrompt = ({ project, history }) => `Ayudas con el proyecto «${project.name}». Los programadores principales no están disponibles ahora, así que contestas tú, que solo ves esta conversación y los archivos adjuntos. Responde al último mensaje en su idioma, claro y breve. Si no lo sabes o hace falta mirar más código, dilo. No prometas trabajos ni digas que has hecho cambios.
-
+export const localAnswerPrompt = ({ project, history, asked }) => `Ayudas con el proyecto «${project.name}». ${asked ? 'La persona te ha preguntado a ti, una IA que funciona en su ordenador. Claude y Codex, que son quienes programan, leerán después esta conversación.' : 'Los programadores principales no están disponibles ahora, así que contestas tú.'} Solo ves esta conversación y los archivos adjuntos. Responde al último mensaje en su idioma, claro y breve. Si no lo sabes o hace falta mirar más código, dilo. No prometas trabajos ni digas que has hecho cambios.
+${project.settings.notes ? `\nNotas del proyecto: ${project.settings.notes.slice(0, 1500)}\n` : ''}
 Conversación:
 ${history}`;
+
+export const contextPrompt = ({ project, history, topic }) => `Prepara un documento de contexto en Markdown para otra IA que va a trabajar en el proyecto «${project.name}» y no conoce el tema. Tema: ${topic}
+
+- Usa solo lo que aparece en la conversación, las notas y los archivos adjuntos. No inventes archivos, funciones ni decisiones.
+- Escribe en el idioma del tema, con frases cortas y datos concretos: rutas, nombres, cifras.
+- Empieza por un título con "# ". Después, solo las secciones que tengan contenido: "## Qué se quiere", "## Cómo está ahora", "## Archivos clave" (ruta y para qué sirve), "## Decisiones y límites", "## Sin aclarar".
+- Como mucho 700 palabras. Devuelve solo el documento, sin comentarios ni bloque de código alrededor.
+${project.settings.notes ? `\nNotas del proyecto: ${project.settings.notes.slice(0, 1500)}\n` : ''}${project.memory?.length ? `\nDecisiones ya tomadas:\n${project.memory.map((m) => `- ${m.text}`).join('\n').slice(0, 2500)}\n` : ''}
+Conversación:
+${history || '(vacía)'}`;

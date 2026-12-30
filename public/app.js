@@ -2,6 +2,7 @@ import { h, morph, morphKids, md } from './dom.js';
 import { num, SUN, MOON } from './icons.js';
 import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers, particles, lens, themeWipe, SOFT, reduced } from './motion.js';
 import { createPhone, AWAY } from './phone.js';
+import { createTalk } from './talk.js';
 import { tour } from './tour.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +19,7 @@ const icon = (name) => h('i-con', { name });
 const roll = (value, suffix = '') => h('num-roll', { value: Math.round(value), suffix });
 const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 
-const S = { projects: null, id: null, tab: 'chat', data: null, quota: null, local: null, models: null, open: new Set(), swiped: null, sort: store.get('sort', 'recent'), improving: false, before: null, stale: false, use: null, scope: 'one', table: false, links: null, record: null, offline: false };
+const S = { projects: null, id: null, tab: 'chat', data: null, quota: null, local: null, models: null, open: new Set(), swiped: null, sort: store.get('sort', 'recent'), improving: false, before: null, stale: false, use: null, scope: 'one', table: false, links: null, record: null, offline: false, to: null, menu: false, voice: null };
 const activity = {};
 
 async function api(method, url, body, ms) {
@@ -144,9 +145,9 @@ function renderRail() {
     h('div', { class: 'btns narrow-only', key: 'find' }, h('button', { class: 'btn quiet', onclick: palette }, icon('search'), h('span', {}, 'Buscar y ejecutar')), sun()),
     h('div', { class: 'scroll', key: 'list' }, h('ul', { class: 'inner' }, rows ?? [0, 1, 2].map((i) => h('li', { key: `s${i}`, class: 'proj ghost' }, sk('36px', '36px', '50%'), h('span', { class: 'who' }, sk(`${70 - i * 12}%`, '14px'), sk('45%', '11px')))))),
     h('button', { class: 'btn add', key: 'add', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto')),
-    h('button', { class: 'locals', key: 'locals', onclick: () => go({ tab: 'usage' }) },
+    h('button', { class: 'locals', key: 'locals', onclick: () => { drawer(false); talk.openLocal(); } },
       h('span', { class: `lamp local ${S.local?.running && ready ? 'on' : ''}` }, icon('local')),
-      h('span', { class: 'who' }, h('b', {}, 'IA local'), h('small', {}, !S.local ? 'Comprobando…' : !S.local.running ? 'Ollama está cerrado' : ready ? `${ready} ${ready === 1 ? 'modelo listo' : 'modelos listos'}, sin gastar cuota` : 'Faltan los modelos'))),
+      h('span', { class: 'who' }, h('b', {}, 'IA local'), h('small', {}, !S.local ? 'Comprobando…' : !S.local.running ? 'Conectar LM Studio u Ollama' : ready ? `${ready} ${ready === 1 ? 'modelo listo' : 'modelos listos'}, sin gastar cuota` : 'Faltan los modelos'))),
   ];
   flip($('railin'), () => morphKids($('railin'), body));
   phone.bubble();
@@ -246,7 +247,19 @@ function runCard(r, plan) {
 }
 
 /* Conversación */
-const STAGES = [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']];
+const STEPS = { all: [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']], local: [['buscar', 'Buscar archivos'], ['pensar', 'Contesta la IA local']], context: [['buscar', 'Buscar archivos'], ['pensar', 'Escribir el contexto']] };
+/** Lo que la IA local ha preparado para las grandes. Se lee, se corrige y se decide si lo usan. */
+function contextCard(m) {
+  const save = (b) => api('POST', `/api/projects/${S.id}/context`, { message: m.id, ...b }).then(() => loadState()), key = `c${m.id}`, open = S.open.has(key);
+  const edit = () => dialog('wide', formOf(async (f) => save({ text: f.get('text') }), h('h2', {}, 'Corregir el contexto'), h('div', { class: 'field' }, h('textarea', { name: 'text', rows: 16, maxlength: 20000, required: true, 'aria-label': 'Contexto', value: m.text })), h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('check'), h('span', {}, 'Guardar')), cancel())));
+  return h('article', { class: `run context ${m.meta.use ? 'on' : ''}`, key: `m${m.id}`, 'data-flip': true },
+    h('header', {}, h('div', {}, h('h3', {}, icon('jobs'), 'Contexto de la IA local'), h('span', { class: `chip ${m.meta.use ? 'proposed' : ''}` }, m.meta.use ? 'Lo leen Claude y Codex' : 'Sin usar'))),
+    h('div', { class: `doc ${open || m.text.length < 900 ? 'open' : ''}` }, md(m.text)),
+    h('footer', { class: 'btns' }, m.text.length >= 900 && h('button', { type: 'button', class: 'btn quiet', key: 'more', 'aria-expanded': String(open), onclick: toggle(key) }, icon(open ? 'up' : 'down'), h('span', {}, open ? 'Ver menos' : 'Ver entero')),
+      btn(m.meta.use ? 'No usarlo' : 'Pasárselo a Claude y Codex', m.meta.use ? 'close' : 'send', () => save({ use: !m.meta.use }), { cls: m.meta.use ? 'quiet' : '', key: `use${m.id}` }),
+      h('button', { type: 'button', class: 'btn quiet', key: 'edit', onclick: edit }, h('span', {}, 'Corregir')),
+      h('button', { type: 'button', class: 'btn quiet', key: 'copy', onclick: attempt(async () => { await navigator.clipboard.writeText(m.text); toast('Copiado en Markdown.'); }) }, h('span', {}, 'Copiar'))));
+}
 function renderChat(bottom) {
   const box = $('log'), inner = $('login');
   const stick = bottom || Math.abs(box.scrollTop - (S.rest ?? -1e4)) < 120 || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
@@ -263,8 +276,9 @@ function renderChat(bottom) {
     items = S.data.messages.flatMap((m) => [message(m), place[m.run_id] === m.id && runCard(byId[m.run_id])]).filter(Boolean);
     function message(m) {
       if (m.author === 'plan') return null;
+      if (m.meta?.context) return contextCard(m);
       const quiet = m.author === 'user' || m.author === 'system';
-      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text));
+      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text), m.meta?.to && h('small', { class: 'to' }, m.meta.to === 'local' ? 'A la IA local' : 'Contexto para Claude y Codex'));
     }
     const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), md(m.text), h('small', {}, text));
     items.push(...(S.data.queued ?? []).map((m) => wait(m, 'En cola')), ...phone.pending(S.id).filter((m) => !S.data.queued?.some((q) => q.id === m.id)).map((m) => wait(m, S.offline ? 'Guardado en el móvil' : 'Enviando')));
@@ -274,7 +288,7 @@ function renderChat(bottom) {
         idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir ')), phone.offer()].filter(Boolean);
     }
     if (S.data.chatting && !S.offline) {
-      const at = Math.max(0, STAGES.findIndex(([s]) => s === S.data.stage));
+      const STAGES = STEPS[S.data.kind ?? 'all'], at = Math.max(0, STAGES.findIndex(([s]) => s === S.data.stage));
       items.push(h('div', { class: 'thinking', key: 'think', 'data-flip': true },
         h('ol', {}, STAGES.map(([s, label], i) => h('li', { key: s, class: i < at ? 'done' : i === at ? 'now' : '' }, h('i'), label))),
         h('div', { class: 'act' }, h('span', { 'data-act': 'chat' }, activity.chat ?? 'Leyendo el proyecto…'), S.data.since && h('time-run', { since: S.data.since }))));
@@ -289,11 +303,12 @@ function restAt(box, inner) {
   return m ? Math.min(end, m.offsetTop - parseFloat(getComputedStyle(inner).paddingTop)) : end;
 }
 function buildDock() {
-  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
-    h('button', { type: 'button', id: 'improve', class: 'round', onclick: improve }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
+  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
+    h('button', { type: 'button', id: 'improve', class: 'round', 'aria-haspopup': 'menu', onclick: () => { if (talk.state() === 'on') return talk.cancel(); if (S.before) return improve(); S.menu = !S.menu; if (S.menu) loadLocal(); renderDock(); if (S.menu) $('plus').querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); } }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
-    h('textarea', { id: 'msg', rows: 1, maxlength: 20000, placeholder: innerWidth < 480 ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo', oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
+    h('textarea', { id: 'msg', rows: 1, maxlength: 20000, oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
     h('span', { id: 'count', 'aria-live': 'polite' }),
+    h('button', { type: 'button', id: 'mic', class: 'round', onclick: () => { S.menu = false; talk.mic(); } }, icon('mic')),
     h('button', { id: 'send', class: 'round solid' }, icon('send'))),
   h('p', { id: 'hold-help', class: 'sr' }, 'Mantén pulsado para confirmar.'));
 }
@@ -309,17 +324,45 @@ function renderDock() {
   const n = $('msg').value.trim().length, busy = !!S.data?.chatting && !S.offline;
   $('dock').hidden = !S.id;
   $('away').hidden = !S.offline;
-  const fast = S.local?.roles.find((r) => r.id === 'fast')?.ready;
+  const fast = S.local?.roles.find((r) => r.id === 'fast')?.ready, narrow = innerWidth < 480;
+  const voice = talk.state(), hearing = voice === 'on';
+  $('composer').classList.toggle('to-local', !!S.to); $('composer').classList.toggle('hearing', hearing);
+  $('msg').placeholder = hearing ? 'Te escucho…' : voice === 'writing' ? 'Pasándolo a texto…' : S.to === 'local' ? 'Pregunta a la IA local' : S.to === 'context' ? (narrow ? 'Contexto, ¿sobre qué?' : '¿Sobre qué preparo el contexto?') : narrow ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo';
+  const k = $('mic');
+  k.className = `round ${hearing ? 'on' : ''} ${voice === 'writing' ? 'spin' : ''}`; k.disabled = voice === 'writing' || voice === 'asking';
+  k.firstChild.setAttribute('name', hearing ? 'check' : voice === 'writing' ? 'refresh' : 'mic');
+  k.title = hearing ? 'Terminar y pasar a texto' : 'Hablar en vez de escribir'; k.setAttribute('aria-label', k.title);
+  $('plus').hidden = !S.menu; $('improve').setAttribute('aria-expanded', String(S.menu));
+  if (S.menu) morphKids($('plus'), plusMenu(fast, n));
   const s = $('send');
   s.firstChild.setAttribute('name', busy ? 'stop' : 'send');
   s.setAttribute('aria-label', busy ? 'Cancelar respuesta' : 'Enviar');
   s.classList.toggle('ready', busy || n > 0);
   const b = $('improve');
-  b.disabled = !fast || S.improving || (!S.before && n < 8); b.classList.toggle('spin', S.improving); b.classList.toggle('undo', !!S.before);
-  const label = S.before ? 'Volver a mi texto' : fast ? 'Mejorar la petición con la IA local, gratis' : 'LinkAIs';
+  b.disabled = S.improving; b.classList.toggle('spin', S.improving); b.classList.toggle('undo', !!S.before || hearing);
+  const label = hearing ? 'Descartar la grabación' : S.before ? 'Volver a mi texto' : 'Quién contesta y más opciones';
   b.title = label; b.setAttribute('aria-label', label);
   const left = 20000 - $('msg').value.length;
-  $('count').textContent = left < 2000 ? `Quedan ${left}` : '';
+  if (hearing) { if (!$('count').querySelector('time-run')) $('count').replaceChildren(h('time-run', { since: talk.since() })); } else $('count').textContent = left < 2000 ? `Quedan ${left}` : '';
+}
+/** Lo que se puede hacer con el mensaje: a quién va y ayudas de la IA local. */
+function plusMenu(fast, n) {
+  const pick = (f) => () => { S.menu = false; f(); renderDock(); }, to = (v) => pick(() => { S.to = v; $('msg').focus(); });
+  const item = (key, ic, label, hint, onclick, { on, off } = {}) => h('button', { type: 'button', role: on === undefined ? 'menuitem' : 'menuitemradio', key, disabled: !!off, 'aria-checked': on === undefined ? null : String(on), onclick }, h('span', { class: `lamp ${key === 'all' ? '' : 'local on'}` }, icon(ic)), h('span', {}, h('b', {}, label), h('small', {}, hint)), on && icon('check'));
+  const ready = S.local?.roles.find((r) => r.id === 'deep')?.ready;
+  return [item('all', 'chat', 'Claude y Codex', 'Planifican, programan y revisan', to(null), { on: !S.to }),
+    ready ? item('local', 'local', 'IA local', 'Contesta en tu ordenador, gratis', to('local'), { on: S.to === 'local' }) : null,
+    ready ? item('context', 'jobs', 'Preparar contexto', 'Un resumen para Claude y Codex', to('context'), { on: S.to === 'context' }) : null,
+    fast ? item('improve', 'spark', 'Mejorar mi texto', n < 8 ? 'Escribe antes tu petición' : 'La IA local ordena lo que has escrito', pick(improve), { off: n < 8 }) : null,
+    ready ? null : item('connect', 'link', 'Conectar una IA local', 'LM Studio u Ollama, gratis y sin gastar cuota', pick(talk.openLocal))].filter(Boolean);
+}
+/** El texto dictado se añade a lo que ya hubiera, sin enviarlo. */
+function insertText(projectId, text) {
+  const join = (old) => (old.trim() ? `${old.trimEnd()} ${text}` : text);
+  if (projectId !== S.id) { const d = store.get('drafts', {}); d[projectId] = join(d[projectId] ?? ''); store.set('drafts', d); return toast('He dejado lo que has dicho en el borrador de ese proyecto.'); }
+  const el = $('msg');
+  el.value = join(el.value).slice(0, 20000); S.before = null; draft();
+  el.scrollTop = el.scrollHeight; if (!AWAY) el.focus();
 }
 async function improve() {
   const el = $('msg');
@@ -340,11 +383,14 @@ async function send() {
   const el = $('msg');
   if (!el.value.trim()) { shake($('composer')); return el.focus(); }
   delete activity.chat;
-  if (AWAY) { const text = el.value; el.value = ''; S.before = null; draft(); await phone.queue(S.id, text); return; }
+  S.menu = false;
+  // Preparar un contexto es una petición suelta; hablar con la IA local sigue hasta que cambies.
+  const to = S.to ?? undefined, sent = () => { el.value = ''; S.before = null; if (S.to === 'context') S.to = null; draft(); };
+  if (AWAY) { const text = el.value; sent(); await phone.queue(S.id, text, to); return; }
   try {
-    await api('POST', `/api/projects/${S.id}/messages`, { text: el.value });
-    const r = $('send').getBoundingClientRect(); particles(r.left + r.width / 2, r.top + r.height / 2, [COLORS.claude, COLORS.codex], 16);
-    el.value = ''; S.before = null; draft();
+    await api('POST', `/api/projects/${S.id}/messages`, { text: el.value, to });
+    const r = $('send').getBoundingClientRect(); particles(r.left + r.width / 2, r.top + r.height / 2, S.to ? [COLORS.local] : [COLORS.claude, COLORS.codex], 16);
+    sent();
     await loadState(true);
   } catch (e) { shake($('composer')); toast(e.message, { bad: true }); }
 }
@@ -479,8 +525,8 @@ function renderUsage() {
       h('section', { class: 'panel', key: 'c' }, h('div', { class: 'legend' }, WHO.map((p) => h('span', { key: p }, h('i', { class: `dot ${p}` }), NAMES[p]))), daysChart(use)),
       h('section', { class: 'panel', key: 'r' }, h('h3', {}, all ? 'Por proyecto' : 'En qué se ha ido'),
         rows.length ? h('ul', { class: 'spend' }, rows.slice(0, 5).map((u) => h('li', { key: `${u.provider ?? ''}${u.name}`, 'data-flip': true, title: `${u.calls} ${u.calls === 1 ? 'llamada' : 'llamadas'}` }, h('span', {}, u.provider && h('i', { class: `dot ${u.provider}` }), u.name ?? 'Proyecto borrado'), h('b', {}, roll(u.tokens)), h('i', { class: `fillbar ${u.provider ?? ''}`, style: { '--v': u.tokens / max } })))) : h('p', { class: 'mute' }, 'Aún no se ha gastado nada. Aquí verás cuánto se va en planificar, programar y revisar.')),
-      h('section', { class: 'panel', key: 'o' }, h('h3', {}, 'IAs locales, gratis'), !L?.running && h('p', { class: 'mute' }, L ? 'Ollama está cerrado. Ábrelo desde el menú Inicio.' : 'Comprobando…'),
-        h('ul', { class: 'models' }, (L?.roles ?? []).map((r) => h('li', { key: r.id, class: r.ready ? 'on' : '', title: r.does }, h('span', { class: `lamp local ${r.ready ? 'on' : ''}` }, icon({ deep: 'local', fast: 'spark', embed: 'search' }[r.id])), h('span', {}, h('b', {}, r.title), h('small', {}, r.model)), h('em', {}, r.ready ? 'Lista' : L.running ? 'Falta' : 'Apagada')))))),
+      h('section', { class: 'panel', key: 'o' }, h('h3', {}, 'IAs locales, gratis'), !L?.running && h('p', { class: 'mute' }, L ? 'Ninguna conectada. Abre LM Studio u Ollama.' : 'Comprobando…'),
+        h('ul', { class: 'models' }, (L?.roles ?? []).map((r) => h('li', { key: r.id, class: r.ready ? 'on' : '', title: r.does }, h('span', { class: `lamp local ${r.ready ? 'on' : ''}` }, icon({ deep: 'local', fast: 'spark', embed: 'search' }[r.id])), h('span', {}, h('b', {}, r.title), h('small', {}, r.model)), h('em', {}, r.ready ? 'Lista' : L.running ? 'Falta' : 'Apagada')))), h('div', { class: 'btns', key: 'lb', style: { 'margin-top': '14px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: talk.openLocal }, icon('local'), h('span', {}, L?.running ? 'Elegir modelos' : 'Conectar'))))),
   ]));
 }
 async function loadUse() {
@@ -513,6 +559,8 @@ function renderSettings() {
         if (el.checked && await Notification.requestPermission() !== 'granted') { el.checked = false; toast('El navegador no permite los avisos de esta página.', { bad: true }); }
         store.set('notify', el.checked);
       })),
+    h('section', { class: 'panel', key: 'talk' }, h('h2', {}, 'IA local y voz'), h('p', { class: 'mute' }, 'Las dos funcionan en tu ordenador, gratis y sin enviar nada fuera.'),
+      h('div', { class: 'btns', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: talk.openLocal }, icon('local'), h('span', {}, 'LM Studio y Ollama')), h('button', { type: 'button', class: 'btn quiet', onclick: talk.openVoice }, icon('mic'), h('span', {}, 'Hablar por voz')))),
     h('section', { class: 'panel', key: 'phone' }, h('h2', {}, 'Móvil'), h('p', { class: 'mute' }, AWAY ? 'Instala LinkAIs para tenerla a mano y escribir aunque el ordenador esté apagado.' : 'Sigue tus proyectos desde el móvil. Tu ordenador hace de servidor y tú decides qué móviles entran.'),
       h('div', { class: 'btns', style: { 'margin-top': '16px' } }, AWAY ? h('button', { type: 'button', class: 'btn quiet', onclick: phone.install }, icon('plus'), h('span', {}, 'Cómo instalarla')) : h('button', { type: 'button', class: 'btn quiet', onclick: phone.open }, icon('phone'), h('span', {}, 'Conectar el móvil')))),
     h('section', { class: 'panel', key: 'out' }, h('h2', {}, 'Quitar de la lista'), h('p', { class: 'mute' }, 'Los archivos y el historial se conservan. Si vuelves a añadir la carpeta, todo sigue ahí.'), btn('Quitar proyecto', 'trash', () => archive(S.projects.find((x) => x.id === S.id)), { cls: 'quiet danger' })),
@@ -667,6 +715,7 @@ function palette() {
     ...(S.id ? TABS.map(([t, l]) => ({ t: l, s: 'Ir a', i: t, f: () => go({ tab: t }) })) : []),
     ...(S.data?.runs ?? []).map((r) => ({ t: r.title, s: `Trabajo, ${RUN[r.status].toLowerCase()}`, i: 'jobs', f: () => { S.open.add(`j${r.id}`); go({ tab: 'jobs' }); setTimeout(() => document.querySelector(`[data-key="j${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); } })),
     { t: 'Añadir proyecto', s: 'Acción', i: 'plus', f: newDialog },
+    { t: 'Conectar LM Studio u Ollama', s: 'Acción', i: 'local', f: talk.openLocal }, { t: 'Hablar por voz', s: 'Acción', i: 'mic', f: talk.openVoice },
     ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
     { t: isDark() ? 'Tema claro' : 'Tema oscuro', s: 'Acción', i: 'settings', f: () => setTheme(isDark() ? 'light' : 'dark', innerWidth / 2, innerHeight / 3) },
   ];
@@ -702,7 +751,7 @@ function go({ id = S.id, tab = S.tab }) {
   const down = order.indexOf(id) >= order.indexOf(S.id) ? 1 : -1;
   drawer(false);
   if (!newId && tab === from) return render();
-  if (newId) { S.id = id; S.data = null; S.links = null; if (S.scope === 'one') S.use = null; S.before = null; delete activity.chat; $('msg').value = store.get('drafts', {})[id] ?? ''; }
+  if (newId) { S.id = id; S.data = null; S.links = null; if (S.scope === 'one') S.use = null; S.before = null; S.to = null; S.menu = false; delete activity.chat; $('msg').value = store.get('drafts', {})[id] ?? ''; }
   S.tab = tab;
   history.replaceState(null, '', id ? `#${id}/${tab}` : '#');
   render(true);
@@ -761,6 +810,7 @@ function keep(id, d) {
   store.set('last:ids', ids);
   store.set(`last:${id}`, { ...d, messages: d.messages.slice(-40), runs: d.runs.slice(0, 6), queued: [] });
 }
+const talk = createTalk({ S, api, toast, dialog, closeDialog, insert: insertText, render: () => render(), loadLocal: () => loadLocal() });
 const phone = createPhone({ S, api, toast, store, dialog, closeDialog, render, reload: () => loadState(true) });
 function showTour() {
   tour({ dialog, closeDialog, last: S.projects?.length ? 'Empezar' : 'Añadir un proyecto', onEnd: () => { if (!S.projects?.length) newDialog(); else if (S.id) { go({ tab: 'chat' }); $('msg').focus(); } } });
@@ -787,7 +837,8 @@ buildDock();
 $('brand').onclick = (e) => { e.preventDefault(); go({ tab: 'chat' }); };
 $('menu').onclick = () => drawer(!document.body.classList.contains('drawer'));
 document.body.addEventListener('click', (e) => { if (e.target === document.body) drawer(false); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('dlg').open) drawer(false); });
+addEventListener('keydown', (e) => { if (e.key !== 'Escape' || $('dlg').open) return; if (talk.state() === 'on') return talk.cancel(); if (S.menu) { S.menu = false; renderDock(); return $('improve').focus(); } drawer(false); });
+addEventListener('pointerdown', (e) => { if (S.menu && !e.target.closest('#plus,#improve')) { S.menu = false; renderDock(); } });
 { // El panel de proyectos se baja con el dedo
   const g = $('grab'), rail = $('rail'), s = new Spring((y) => { rail.style.translate = y ? `0 ${y}px` : ''; });
   let from = null;
@@ -809,6 +860,7 @@ function onEvent(ev) {
   if (e.type === 'version') return update(e.v);
   if (e.type === 'restart') { renewing = Date.now(); return; }
   if (e.type === 'accounts') { settingsFor = null; return loadQuota(); }
+  if (e.type === 'voice') { const { type, ...v } = e; return talk.voice(v); }
   if (e.type === 'phones') { if (!AWAY) phone.load(); return; }
   if (e.type === 'phone') { toast('Móvil vinculado.'); return phone.load(); }
   if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);
@@ -829,7 +881,7 @@ let want, waiting, renewing = 0;
 function update(v) {
   want = v;
   if (!v || !MINE || v === MINE || waiting || sessionStorage.getItem('tried') === v) return;
-  const free = () => document.hidden || !($('dlg').open || S.improving || document.body.classList.contains('drawer') || document.activeElement?.matches('input,textarea,select'));
+  const free = () => document.hidden || !($('dlg').open || S.improving || talk.active() || document.body.classList.contains('drawer') || document.activeElement?.matches('input,textarea,select'));
   waiting = setInterval(async () => {
     if (want === MINE) { clearInterval(waiting); waiting = null; return; }
     if (S.offline || !free()) return;
@@ -879,7 +931,7 @@ async function start() {
     if (id) go({ id, tab: TABS.some(([t]) => t === wantTab) ? wantTab : 'chat' }); else render();
   }
   // La cuota arranca los CLIs y tarda: primero se pinta el proyecto.
-  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); }, 300);
+  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); talk.loadVoice(); }, 300);
 }
 attempt(async () => {
   if (AWAY && !(await phone.ready())) return;

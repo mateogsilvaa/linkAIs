@@ -9,10 +9,11 @@ const LINES = 60;
 const MAX_CHUNKS = 1500;
 
 /** Búsqueda por significado en los archivos con seguimiento de git. Solo recalcula lo que ha cambiado. */
-export function createSearch({ db, embed }) {
+export function createSearch({ db, embed, embedder = async () => '' }) {
   const pending = new Map();
   async function index(project, dir, signal) {
     const files = (await git(dir, 'ls-files', '-z')).split('\0').filter((f) => CODE.test(f) && !SKIP.test(f));
+    const by = await embedder();
     const known = new Map(db.all('SELECT hash, vec FROM chunks WHERE project_id=?', project.id).map((r) => [r.hash, r.vec]));
     const chunks = [];
     for (const file of files) {
@@ -21,7 +22,7 @@ export function createSearch({ db, embed }) {
       const lines = text.split('\n');
       for (let i = 0; i < lines.length && chunks.length < MAX_CHUNKS; i += LINES) {
         const body = `${file}\n${lines.slice(i, i + LINES).join('\n')}`.slice(0, 3500);
-        if (body.trim().length > file.length + 20) chunks.push({ file, line: i + 1, body, hash: createHash('sha1').update(body).digest('hex') });
+        if (body.trim().length > file.length + 20) chunks.push({ file, line: i + 1, body, hash: createHash('sha1').update(by + body).digest('hex') });
       }
     }
     const fresh = chunks.filter((c) => !known.has(c.hash));

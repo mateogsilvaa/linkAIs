@@ -152,7 +152,7 @@ function confirmBox(title, text, fn) {
 const STEPS = [
   ['pedir', ['Lo pides en el chat', 'You ask in the chat'], ['Con tus palabras. Una IA lee el proyecto y propone tareas: quién hace cada una, con qué modelo y por qué.', 'In your own words. One AI reads the project and proposes tasks: who does each one, with which model and why.']],
   ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, la otra IA da su segunda opinión. Puedes pasar tareas de una a otra.', 'The other AI gives a second opinion first. You can move tasks from one to the other.']],
-  ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.', 'Whoever did not write the change reviews it. If only one AI is available, LinkAIs warns you that there was no cross-review.']],
+  ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Las tareas grandes se reparten entre subagentes que trabajan a la vez. Revisa quien no ha escrito el cambio, y LinkAIs te avisa si no ha habido revisión cruzada.', 'Big tasks are split between subagents that work at the same time. Whoever did not write the change reviews it, and LinkAIs warns you if there was no cross-review.']],
   ['cambios', ['Decides tú', 'You decide'], ['Ves cada línea que ha cambiado. Lo integras, lo descartas o pides más.', 'You see every line that changed. Merge it, discard it or ask for more.']],
 ];
 let step = 0;
@@ -217,8 +217,10 @@ const MODELS = [
     () => [h('q', {}, L('¿Dónde se calcula el descuento?', 'Where is the discount calculated?')), ...[['src/precio.js', 0.92], ['src/carrito/total.js', 0.71], ['test/precio.test.js', 0.58]].map(([f, v]) => h('div', { class: 'hit' }, h('code', {}, f), h('span', {}, h('i', { style: { '--v': v } }))))]],
   ['spark', ['Redactar', 'Write'], 'qwen3.5:4b', '3,3 GB', ['Ordena lo que escribes antes de enviarlo, para que el plan salga bien a la primera. Si no te gusta, vuelves a tu texto con un toque.', 'Tidies up what you write before you send it, so the plan comes out right first time. One tap brings your own text back.'],
     () => [h('q', {}, L('pon cupones en la tienda q no se puedan repetir', 'add coupons to the shop that cant be reused')), h('p', {}, L('Añade cupones de descuento a la tienda. Cada cliente puede usar un cupón una sola vez.', 'Add discount coupons to the shop. Each customer can use a coupon only once.'))]],
-  ['chat', ['Analizar', 'Analyse'], 'qwen3.5:9b', '6,6 GB', ['Hace tareas de solo lectura y te contesta cuando Claude y Codex están en su tope. Nunca modifica archivos.', 'Does read-only tasks and answers you when Claude and Codex have reached their cap. It never changes files.'],
+  ['chat', ['Analizar', 'Analyse'], 'qwen3.5:9b', '6,6 GB', ['Habla con ella cuando quieras o pídele un contexto en Markdown: Claude y Codex lo leerán entero. Nunca modifica archivos.', 'Chat with it whenever you like, or ask for a Markdown brief that Claude and Codex will read in full. It never changes files.'],
     () => [h('q', {}, L('¿Qué hace total.js?', 'What does total.js do?')), h('p', {}, L('Suma los productos del carrito, aplica el descuento y redondea a dos decimales.', 'It adds up the basket, applies the discount and rounds to two decimals.'))]],
+  ['mic', ['Dictar', 'Dictate'], 'whisper small', '199 MB', ['Habla en vez de escribir, en el ordenador o en el móvil. Tu voz se pasa a texto en tu PC y no se guarda.', 'Talk instead of typing, on your PC or your phone. Your voice becomes text on your PC and is not kept.'],
+    () => [h('q', {}, L('«…añade un botón para cancelar…»', '“…add a cancel button…”')), h('p', {}, L('Añade un botón para cancelar la reserva y haz el commit cuando termines.', 'Add a button to cancel the booking, and commit when you are done.'))]],
 ];
 let model = 0;
 function drawModels() {

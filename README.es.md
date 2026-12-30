@@ -30,10 +30,13 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 🔍 **Se revisan entre ellas.** Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
 - 🧪 **Trabajan en una copia.** Ves cada línea que cambia, y la integras, la descartas o pides más.
 - 🔋 **La cuota te dura.** Lee el uso real de los dos planes y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
+- ⚡ **Trabaja en paralelo.** Las investigaciones van a la vez y las tareas grandes se reparten entre subagentes. Si pides algo más a mitad, se suma al trabajo en marcha.
+- 👥 **Varias cuentas.** Añade la del trabajo junto a la personal y elige cuál usa cada proyecto.
+- 🎙️ **Habla en vez de escribir.** En el ordenador y en el móvil. Tu voz se convierte en texto en tu propio ordenador y no sale de él.
 - 📱 **Síguelo desde el móvil.** Tu ordenador es el servidor. Lo que escribas con él apagado se envía cuando vuelve.
 - 📁 **Vale cualquier carpeta.** Repositorios de git y carpetas normales, también con archivos pesados.
 - 🧠 **Aprende.** Recuerda lo que decides y qué IA acierta en cada tipo de tarea.
-- 💻 **IAs locales, si quieres.** Con [Ollama](https://ollama.com) buscan en tu código, ordenan lo que pides y contestan cuando te quedas sin cuota.
+- 💻 **IAs locales, si quieres.** Abre [LM Studio](https://lmstudio.ai) u [Ollama](https://ollama.com) y LinkAIs encuentra tus modelos. Habla con ellos gratis, o pídeles un contexto en Markdown que leerán Claude y Codex. También buscan en tu código y ordenan lo que pides.
 
 <table>
 <tr>
@@ -80,6 +83,28 @@ winget install MartinStorsjo.LLVM-MinGW.UCRT
 </details>
 
 <details>
+<summary><b>Conectar LM Studio u Ollama</b></summary>
+<br>
+
+Con Ollama no hay que hacer nada: si está abierto, LinkAIs lo usa. Con LM Studio:
+
+1. Descarga un modelo. Con 16 GB de memoria va bien uno de 4 a 6 GB.
+2. Abre la pestaña **Developer** y activa **Start server**.
+3. En LinkAIs, pulsa **IA local**. Tus modelos aparecen solos y puedes elegir cuál hace cada cosa.
+
+Para hablar con la IA local, pulsa el logo junto a la caja de texto y elige **IA local** o **Preparar contexto**.
+
+</details>
+
+<details>
+<summary><b>Hablar en vez de escribir</b></summary>
+<br>
+
+Pulsa el micrófono en tu ordenador y acepta la descarga, una sola vez: 199 MB. Es [whisper.cpp](https://github.com/ggml-org/whisper.cpp) con su modelo pequeño, desde sus páginas oficiales, y LinkAIs comprueba los dos archivos antes de usarlos. Desde ese momento el micrófono funciona también en el móvil. Siempre ves el texto antes de enviarlo.
+
+</details>
+
+<details>
 <summary><b>Conectar el móvil</b></summary>
 <br>
 
@@ -99,9 +124,9 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 | | |
 |---|---|
 | **Qué ejecutas** | El código de este repositorio. La ventana la puedes compilar tú. La descarga de la web lleva el mismo código, ya compilado y con Node. No está firmada, así que Windows o tu antivirus pueden avisarte. |
-| **Dependencias** | Una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). |
+| **Dependencias** | Una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). Si activas el dictado, descarga también whisper.cpp de GitHub y su modelo de Hugging Face. |
 | **Tus contraseñas** | No se piden nunca. Inicias sesión en los programas oficiales de Claude y Codex, y LinkAIs los ejecuta. |
-| **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. |
+| **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. Las IAs locales y el dictado no envían nada fuera. |
 | **Telemetría** | Ninguna en LinkAIs. No hay cuenta ni servidor de LinkAIs. |
 | **Red** | Solo escucha en tu ordenador y rechaza peticiones de otras webs. El acceso desde el móvil está apagado hasta que lo activas. Aun así va por tu red privada de Tailscale, y solo entran los móviles que vinculas. |
 | **Tus archivos** | Las IAs editan una copia aparte. Tu carpeta cambia cuando integras. |

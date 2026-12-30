@@ -11,6 +11,7 @@ import { prepareRepo, isRepoRoot, useApart, left } from './git.js';
 import { claude } from './providers/claude.js';
 import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
+import { createVoice, MAX_SECONDS } from './voice.js';
 import { discover, publicView } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
 import { createAccounts, PAID } from './accounts.js';
@@ -30,6 +31,15 @@ const text = (v, max, name) => {
   return v.trim();
 };
 
+/** El audio de un dictado, tal cual llega. */
+async function audioOf(req) {
+  if (req.headers['content-type'] !== 'audio/wav') throw Object.assign(new Error('Se esperaba audio'), { code: 415 });
+  const parts = [];
+  let size = 0;
+  for await (const c of req) { parts.push(c); size += c.length; if (size > (MAX_SECONDS + 5) * 32_000 + 44) throw Object.assign(new Error('El audio es demasiado largo. Díctalo por partes.'), { code: 413 }); }
+  return Buffer.concat(parts);
+}
+
 async function bodyOf(req) {
   const no = (code, m) => { throw Object.assign(new Error(m), { code }); };
   if (!req.headers['content-type']?.startsWith('application/json')) no(415, 'Se esperaba JSON');
@@ -40,13 +50,15 @@ async function bodyOf(req) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return no(400, 'La petición no se entiende.'); }
 }
 
-export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login } = {}) {
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login, voice: voiceOpts = {} } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
   const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
   const accounts = createAccounts({ db, providers, home, ...(login ? { login } : {}), onChange: (a) => { quota.forget(a); emit({ type: 'accounts' }); } });
   const quota = createQuota({ db, providers, accounts });
+  const voice = createVoice({ home, emit, ...voiceOpts });
+  providers.local.configure?.(db.kv('local'));
   const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections });
   let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
@@ -55,11 +67,11 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const stop = orch.shutdown;
   orch.shutdown = () => { closing = true; clearInterval(beat); far.close(); stop(); };
   /** Atiende el mensaje y, al acabar, los que hayan llegado mientras tanto. */
-  const chat = (id, message) => { void orch.chat(id, message).catch(() => {}).finally(() => next(id)); };
+  const chat = (id, message, kind) => { void orch.chat(id, message, kind).catch(() => {}).finally(() => next(id)); };
   const next = (id) => {
     if (closing || orch.busy(id).chatting) return;
     const [m] = db.waiting(id);
-    if (m) { db.taken(m.id); chat(id, m.text); }
+    if (m) { db.taken(m.id); chat(id, m.text, m.kind); }
   };
   /** El estado del acceso desde fuera, con los móviles que tienen LinkAIs abierto ahora. */
   const phones = async () => { const s = await remote.status(), on = new Set(clients.values()); return { ...s, devices: s.devices.map((d) => ({ ...d, online: on.has(d.id) })) }; };
@@ -166,6 +178,25 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'POST /api/projects/:id/forget': (id, b) => { db.forget(mustProject(id).id, Number(b.id)); emit({ type: 'changed', projectId: Number(id) }); return {}; },
     'GET /api/local': () => providers.local.status?.() ?? { running: false, roles: [] },
+    // Qué modelo hace cada cosa. Vacío: lo elige LinkAIs.
+    'PUT /api/local': async (_, b) => {
+      const picks = Object.fromEntries(['deep', 'fast', 'embed'].map((k) => [k, b[k]]).filter(([, v]) => typeof v === 'string' && v && v.length < 200));
+      db.setKv('local', picks);
+      providers.local.configure?.(picks);
+      return routes['GET /api/local']();
+    },
+    'GET /api/voice': () => voice.status(),
+    'POST /api/voice/install': () => voice.install(),
+    'POST /api/projects/:id/voice': async (id, wav, q) => ({ text: await voice.transcribe(wav, { words: [mustProject(id).name], lang: /^[a-z]{2}$/.test(q.get('lang')) ? q.get('lang') : 'es' }) }),
+    /** Corrige el contexto que preparó la IA local, o decide si lo leen Claude y Codex. */
+    'POST /api/projects/:id/context': (id, b) => {
+      const m = db.get('SELECT * FROM messages WHERE id=? AND project_id=?', Number(b.message), mustProject(id).id);
+      if (!m?.meta?.context) throw new Error('Ese contexto no existe.');
+      if (b.use === true) for (const x of db.all("SELECT * FROM messages WHERE project_id=? AND json_extract(meta,'$.use')=1", m.project_id)) db.update('messages', x.id, { meta: { ...x.meta, use: false } });
+      db.update('messages', m.id, { ...(b.text !== undefined ? { text: text(b.text, 20_000, 'Contexto') } : {}), ...(typeof b.use === 'boolean' ? { meta: { ...m.meta, use: b.use } } : {}) });
+      emit({ type: 'changed', projectId: m.project_id });
+      return {};
+    },
     'POST /api/local/warm': () => { providers.local.warm?.(); return {}; },
     'PUT /api/projects/:id/settings': (id, b) => {
       const p = mustProject(id);
@@ -193,14 +224,15 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'POST /api/projects/:id/messages': (id, b) => {
       const p = mustProject(id);
       const message = text(b.text, 20_000, 'Mensaje');
+      const kind = ['local', 'context'].includes(b.to) ? b.to : null;
       if (b.id !== undefined) {
         // Desde el móvil: puede llegar tarde, repetido o con otro mensaje a medias.
         if (typeof b.id !== 'string' || !/^[\w-]{8,64}$/.test(b.id)) throw new Error('Mensaje no válido.');
-        if (db.receive(b.id, p.id, message)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
+        if (db.receive(b.id, p.id, message, kind)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
         return {};
       }
       if (orch.busy(p.id).chatting) throw new Error('Todavía estoy contestando al mensaje anterior.');
-      chat(p.id, message);
+      chat(p.id, message, kind);
       return {};
     },
     'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
@@ -251,7 +283,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       }
       if (!phone) return fail(401, 'Este móvil no está vinculado.');
       // Quién puede entrar solo se decide delante del ordenador.
-      if (/^\/api\/(remote|tour|accounts)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
+      if (/^\/api\/(remote|tour|accounts|voice\/install)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
     if (url.pathname === '/api/events') {
@@ -275,8 +307,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
-      const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await bodyOf(req);
-      reply(200, JSON.stringify(await routes[key](m?.[2], body)));
+      const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : key.endsWith('/:id/voice') ? await audioOf(req) : await bodyOf(req);
+      reply(200, JSON.stringify(await routes[key](m?.[2], body, url.searchParams)));
     } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };
   // Tailscale y el navegador reutilizan conexiones: con los 5 s de serie, un mensaje podía salir por una que se acababa de cerrar.
