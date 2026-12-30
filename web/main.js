@@ -265,7 +265,7 @@ function drawTheme() {
   const on = dark(), d = on ? MOON : SUN;
   $('theme').classList.toggle('dark', on); disc.setAttribute('d', d); disc.style.setProperty('d', `path("${d}")`);
   $('theme').setAttribute('aria-label', on ? L('Cambiar al tema claro', 'Switch to light theme') : L('Cambiar al tema oscuro', 'Switch to dark theme'));
-  $('phone').src = `img/movil-${on ? 'oscuro' : 'claro'}.webp`;
+  $('phone').src = `img/movil-${on ? 'oscuro' : 'claro'}.webp`; $('phone2').src = `img/espera-${on ? 'oscuro' : 'claro'}.webp`;
   $('guide').src = shot('guia');
   drawShots();
 }

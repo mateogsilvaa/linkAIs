@@ -61,7 +61,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const quota = createQuota({ db, providers, accounts });
   const voice = createVoice({ home, emit, ...voiceOpts });
   providers.local.configure?.(db.kv('local'));
-  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections });
+  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections, onFree: (id) => next(id) });
   let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
   const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
@@ -137,7 +137,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'POST /api/projects/:id/pin': (id, b) => { db.update('projects', mustProject(id).id, { pinned: !!b.pinned }); emit({ type: 'changed' }); return {}; },
     'POST /api/projects/:id/archive': (id, b) => {
       const p = mustProject(id);
-      if (b.archived !== false && (orch.busy(p.id).chatting || db.get("SELECT id FROM runs WHERE project_id=? AND status='running'", p.id))) throw new Error('Está trabajando ahora mismo. Páusalo antes de quitarlo.');
+      if (b.archived !== false && (orch.pushing(p.id) || orch.busy(p.id).chatting || db.get("SELECT id FROM runs WHERE project_id=? AND status='running'", p.id))) throw new Error('Está trabajando ahora mismo. Páusalo antes de quitarlo.');
       db.update('projects', p.id, { archived: b.archived !== false });
       emit({ type: 'changed' });
       return {};
@@ -228,6 +228,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
         web: b.web === true,
         fast: b.fast !== false,
         open: b.open !== false,
+        auto: b.auto === undefined ? p.settings.auto : b.auto === true,
         maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
         weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
       } });
@@ -244,8 +245,20 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
         if (db.receive(b.id, p.id, message, kind)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
         return {};
       }
+      // Mientras persigue un objetivo, lo que escribas espera su turno.
+      if (orch.busy(p.id).kind === 'goal') { db.receive(randomUUID(), p.id, message, kind); emit({ type: 'changed', projectId: p.id }); return {}; }
       if (orch.busy(p.id).chatting) throw new Error('Todavía estoy contestando al mensaje anterior.');
       chat(p.id, message, kind);
+      return {};
+    },
+    /** Aprobar e integrar solo, sin preguntar. Vale para lo que venga después. */
+    'POST /api/projects/:id/auto': (id, b) => { const p = mustProject(id); db.update('projects', p.id, { settings: { ...p.settings, auto: b.on === true } }); emit({ type: 'changed', projectId: p.id }); return {}; },
+    /** Modo «no parar»: con `text` empieza; si no, `do` es stop, resume o clear. */
+    'POST /api/projects/:id/goal': (id, b) => {
+      const p = mustProject(id);
+      if (b.text !== undefined) orch.goal.start(p.id, text(b.text, 4000, 'Objetivo'));
+      else if (['stop', 'resume', 'clear'].includes(b.do)) orch.goal[b.do](p.id);
+      else throw new Error('Petición no válida.');
       return {};
     },
     'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
@@ -343,7 +356,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     onRevoke: (id) => { for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
   for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
   /** Nadie está esperando nada: se puede reiniciar. */
-  const idle = () => !db.get("SELECT 1 FROM runs WHERE status='running'") && !working && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting);
+  const idle = () => !db.get("SELECT 1 FROM runs WHERE status='running'") && !working && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting || orch.pushing(p.id));
   return { server, db, orch, quota, remote, emit, idle };
 }
 

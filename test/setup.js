@@ -16,7 +16,7 @@ export const until = async (fn, what) => {
   assert.fail(`No llegó a: ${what}`);
 };
 
-export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], system, login, models } = {}) {
+export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], goal, system, login, models } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-'));
   const calls = [];
   const fake = (id) => ({
@@ -29,6 +29,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
       const usage = { model: 'm', fresh: 100, cached: 5, output: 10 };
       const props = o.schema?.properties;
       if (props?.has_plan) return { json: { reply: 'Vale', has_plan: tasks.length > 0, remember, plan: { title: 'Plan', summary: 's', tasks } }, usage };
+      if (props?.state) { const g = goal(calls, o); return { json: { reply: 'Miro', remember: [], state: g.state ?? 'sigue', plan: { title: g.tasks ? 'Vuelta' : '', summary: 's', tasks: g.tasks ?? [] } }, usage }; }
       if (props?.changed) return { json: { comment: 'Bien', changed: false, plan: { title: '', summary: '', tasks: [] } }, usage };
       if (props?.approved) { const ok = approve(calls); return { json: { approved: ok, summary: 'r', issues: ok ? [] : ['falta algo'] }, usage }; }
       if (onWrite) await onWrite(o, calls); else if (o.mode === 'write') fs.writeFileSync(path.join(o.cwd, `f${calls.length}.txt`), 'x');

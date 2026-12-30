@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LIMITS, DEFAULT_PROJECT_SETTINGS } from './config.js';
 
-const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections']);
+const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections', 'goal']);
 const parse = (row) => {
   if (!row) return row;
   const out = { ...row };
@@ -44,6 +44,7 @@ export function openDb(file) {
   };
   column('projects', 'pinned', 'INTEGER NOT NULL DEFAULT 0');
   column('projects', 'gitdir', 'TEXT');
+  column('projects', 'goal', 'TEXT'); // objetivo del modo «no parar»: { text, state: on|paused|done, rounds, … }
   column('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   column('runs', 'trouble', 'TEXT'); // por qué no se pudo integrar: 'choque', 'permisos', 'guardar', 'tuyos' u 'otro'
   column('inbox', 'kind', 'TEXT'); // a quién va: null, 'local' o 'context'

@@ -255,9 +255,50 @@ async function checkFiles() {
 /** El trabajo abierto se queda en su sitio de la conversación; esta barra lo deja siempre a mano. */
 const openJob = () => { const f = (...s) => S.data?.runs.find((r) => s.includes(r.status)); return f('proposed') ?? f('running') ?? f('paused', 'ready') ?? null; };
 const cardOf = (r) => $('login').querySelector(`.run[data-key="r${r.id}"]`);
+const goalPost = (b) => attempt(async () => { await api('POST', `/api/projects/${S.id}/goal`, b); await loadState(); });
+/** El objetivo en marcha: cuánto lleva, y cómo pararlo o seguir. */
+function goalBar(g, r) {
+  const on = g.state === 'on', n = r?.status === 'running' ? r.tasks.filter((t) => t.status === 'done').length / (r.tasks.length || 1) * 100 : null;
+  const see = () => (r && cardOf(r) ? cardOf(r).scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }) : dialog('', h('div', {}, h('h2', {}, 'Objetivo'), md(g.text), h('div', { class: 'btns' }, cancel('Cerrar')))));
+  return [h('button', { type: 'button', key: 'b', title: g.text, onclick: see },
+    h('span', { class: 'lamp', key: 'l' }, !on ? icon('pause') : n != null ? ring(n, null, 'codex') : h('i', { class: 'spin' })),
+    h('span', { class: 'who', key: 'w' }, h('b', {}, on ? `Sin parar${g.rounds ? `, vuelta ${g.rounds}` : ''}` : 'Objetivo en pausa'), h('small', {}, on ? g.text : g.why || g.text))),
+  on ? h('button', { type: 'button', class: 'go', key: 'stop', onclick: goalPost({ do: 'stop' }) }, 'Parar') : h('button', { type: 'button', class: 'go', key: 'go', onclick: goalPost({ do: 'resume' }) }, 'Seguir'),
+  !on && h('button', { type: 'button', class: 'round small', key: 'x', 'aria-label': 'Quitar el objetivo', title: 'Quitar el objetivo', onclick: goalPost({ do: 'clear' }) }, icon('close'))].filter(Boolean);
+}
+const autoOn = () => !!S.data?.project.settings.auto;
+const setAuto = async (on) => { await api('POST', `/api/projects/${S.id}/auto`, { on }); await loadState(); };
+/** Aprobar solo: se explica al encenderlo; apagarlo es inmediato. */
+function autoDialog() {
+  if (!S.id) return newDialog();
+  if (autoOn()) return attempt(async () => { await setAuto(false); toast('Vuelves a aprobar tú cada plan.'); })();
+  dialog('', formOf(async () => { await setAuto(true); toast('Activado. Vale desde el próximo plan.'); },
+    h('h2', {}, 'Aprobar todo solo'), h('p', {}, `En «${S.data?.project.name ?? 'este proyecto'}», los planes empezarán sin preguntarte. Lo que pase la revisión se integrará en tu carpeta.`),
+    h('ul', { class: 'plain' }, h('li', {}, 'Si la revisión ve problemas, no se integra y decides tú.'), h('li', {}, 'También podrán usar los conectores que tengas activados, y lo que cambien fuera no se deshace.'), h('li', {}, 'Lo que ya estaba esperando sigue esperándote.')),
+    h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('check'), h('span', {}, 'Activar')), cancel())));
+}
+function goalDialog(text = '') {
+  if (!S.id) return newDialog();
+  if (S.data?.project.goal?.state === 'on') return toast('Ya hay un objetivo en marcha. Páralo antes de poner otro.', { bad: true });
+  const lim = (id) => { const l = S.quota?.[id]?.limits; return l && `${NAMES[id]}, ${Math.min(l.short, l.week)} %`; }, caps = ['claude', 'codex'].map(lim).filter(Boolean).join(' y ');
+  const area = h('textarea', { name: 'text', id: 'g-text', rows: 5, required: true, maxlength: 4000, value: text, placeholder: 'Por ejemplo: que la tienda acepte cupones, que funcione en el móvil y que pasen todas las pruebas.' });
+  dialog('', formOf(async (f) => {
+    if (f.has('auto') !== autoOn()) await setAuto(f.has('auto'));
+    await api('POST', `/api/projects/${S.id}/goal`, { text: f.get('text') });
+    if (text && $('msg').value.trim() === text) { $('msg').value = ''; draft(); }
+    go({ tab: 'chat' }); await loadState(true);
+  }, h('h2', {}, 'No parar hasta el objetivo'), h('p', {}, 'Planifican, trabajan, comprueban qué falta y vuelven a empezar, sin preguntarte. Paran al conseguirlo, al llegar a tu tope o si necesitan algo de ti.'),
+    field('Objetivo', 'Di cómo se sabrá que está conseguido.', area),
+    sw('auto', autoOn(), 'Aprobar todo solo', 'Al conseguirlo, se integra en tu carpeta sin preguntarte. Si lo quitas, lo revisas tú antes.'),
+    h('p', { class: 'mute' }, `Puede gastar mucha cuota${caps ? `: hasta tus topes (${caps})` : ''}. Se cambian en Consumo.`),
+    h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('play'), h('span', {}, 'Empezar')), cancel())));
+  area.focus();
+}
 function renderJob() {
-  const r = S.tab === 'chat' && openJob(), card = r && cardOf(r);
-  $('v-chat').classList.toggle('has-job', !!r);
+  const goal = S.tab === 'chat' && S.data?.project.goal, r = S.tab === 'chat' && openJob(), card = r && cardOf(r);
+  const push = goal && goal.state !== 'done';
+  $('v-chat').classList.toggle('has-job', !!r || !!push); $('job').classList.toggle('goal', !!push);
+  if (push) { $('job').hidden = false; return morphKids($('job'), goalBar(goal, r)); }
   let seen = true;
   if (card) { const a = card.getBoundingClientRect(), b = $('log').getBoundingClientRect(), end = $('composer').getBoundingClientRect().top; seen = Math.min(a.bottom, end) - Math.max(a.top, b.top, AWAY || innerWidth <= 900 ? $('nav').getBoundingClientRect().bottom : 0) > 90; }
   $('job').hidden = !r || seen;
@@ -277,7 +318,7 @@ function runCard(r) {
 }
 
 /* Conversación */
-const STEPS = { all: [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']], local: [['buscar', 'Buscar archivos'], ['pensar', 'Contesta la IA local']], context: [['buscar', 'Buscar archivos'], ['pensar', 'Escribir el contexto']] };
+const STEPS = { all: [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']], local: [['buscar', 'Buscar archivos'], ['pensar', 'Contesta la IA local']], context: [['buscar', 'Buscar archivos'], ['pensar', 'Escribir el contexto']], goal: [['buscar', 'Mirar el proyecto'], ['pensar', 'Ver qué falta'], ['opinar', 'Lo comprueba la otra IA']] };
 /** Lo que la IA local ha preparado para las grandes. Se lee, se corrige y se decide si lo usan. */
 function contextCard(m) {
   const save = (b) => api('POST', `/api/projects/${S.id}/context`, { message: m.id, ...b }).then(() => loadState()), key = `c${m.id}`, open = S.open.has(key);
@@ -308,7 +349,7 @@ function renderChat(bottom) {
       if (m.author === 'plan') return null;
       if (m.meta?.context) return contextCard(m);
       const quiet = m.author === 'user' || m.author === 'system';
-      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text), m.meta?.to && h('small', { class: 'to' }, m.meta.to === 'local' ? 'A la IA local' : 'Contexto para Claude y Codex'));
+      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text), m.meta?.to && h('small', { class: 'to' }, m.meta.to === 'local' ? 'A la IA local' : 'Contexto para Claude y Codex'), m.meta?.goal && h('small', { class: 'to' }, 'Objetivo: no parar hasta conseguirlo'));
     }
     const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), md(m.text), h('small', {}, text));
     items.push(...(S.data.queued ?? []).map((m) => wait(m, 'En cola')), ...phone.pending(S.id).filter((m) => !S.data.queued?.some((q) => q.id === m.id)).map((m) => wait(m, S.offline ? 'Guardado en el móvil' : 'Enviando')));
@@ -351,13 +392,13 @@ function warm() {
   api('POST', '/api/local/warm').catch(() => {});
 }
 function renderDock() {
-  const n = $('msg').value.trim().length, busy = !!S.data?.chatting && !S.offline;
+  const n = $('msg').value.trim().length, busy = !!S.data?.chatting && S.data.kind !== 'goal' && !S.offline;
   $('dock').hidden = !S.id;
   $('away').hidden = !S.offline;
   const fast = S.local?.roles.find((r) => r.id === 'fast')?.ready, narrow = innerWidth < 480;
   const voice = talk.state(), hearing = voice === 'on';
   $('composer').classList.toggle('to-local', !!S.to); $('composer').classList.toggle('hearing', hearing);
-  $('msg').placeholder = hearing ? 'Te escucho…' : voice === 'writing' ? 'Pasándolo a texto…' : S.to === 'local' ? 'Pregunta a la IA local' : S.to === 'context' ? (narrow ? 'Contexto, ¿sobre qué?' : '¿Sobre qué preparo el contexto?') : narrow ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo';
+  $('msg').placeholder = hearing ? 'Te escucho…' : voice === 'writing' ? 'Pasándolo a texto…' : S.to === 'local' ? 'Pregunta a la IA local' : S.to === 'context' ? (narrow ? 'Contexto, ¿sobre qué?' : '¿Sobre qué preparo el contexto?') : autoOn() ? (narrow ? 'Pide algo: se hace solo' : 'Pide un trabajo: se aprueba e integra solo') : narrow ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo';
   const k = $('mic');
   k.className = `round ${hearing ? 'on' : ''} ${voice === 'writing' ? 'spin' : ''}`; k.disabled = voice === 'writing' || voice === 'asking';
   k.firstChild.setAttribute('name', hearing ? 'check' : voice === 'writing' ? 'refresh' : 'mic');
@@ -384,6 +425,9 @@ function plusMenu(fast, n) {
     ready ? item('local', 'local', 'IA local', 'Contesta en tu ordenador, gratis', to('local'), { on: S.to === 'local' }) : null,
     ready ? item('context', 'jobs', 'Preparar contexto', 'Un resumen para Claude y Codex', to('context'), { on: S.to === 'context' }) : null,
     fast ? item('improve', 'spark', 'Mejorar mi texto', n < 8 ? 'Escribe antes tu petición' : 'La IA local ordena lo que has escrito', pick(improve), { off: n < 8 }) : null,
+    h('p', { key: 'solo', role: 'presentation' }, 'Sin preguntarte'),
+    item('auto', 'check', 'Aprobar todo solo', autoOn() ? 'Activado. Pulsa para quitarlo' : 'Los planes empiezan y se integran solos', pick(autoDialog), { on: autoOn() }),
+    item('goal', 'refresh', 'No parar hasta el objetivo', 'Dan vueltas hasta conseguirlo o llegar a tu tope', pick(() => goalDialog($('msg').value.trim()))),
     ready ? null : item('connect', 'link', 'Conectar una IA local', 'LM Studio u Ollama, gratis y sin gastar cuota', pick(talk.openLocal))].filter(Boolean);
 }
 /** El texto dictado se añade a lo que ya hubiera, sin enviarlo. */
@@ -409,7 +453,7 @@ async function improve() {
 }
 const shake = (el) => { el.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, { duration: reduced() ? 0 : 380 }); };
 async function send() {
-  if (S.data?.chatting && !S.offline) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
+  if (S.data?.chatting && S.data.kind !== 'goal' && !S.offline) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
   const el = $('msg');
   if (!el.value.trim()) { shake($('composer')); return el.focus(); }
   delete activity.chat;
@@ -647,7 +691,7 @@ function settingsForm(p) {
     const f = new FormData(e.target);
     save.disabled = true; msg.textContent = '';
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
+      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), auto: f.has('auto'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
       if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
     } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
@@ -658,6 +702,7 @@ function settingsForm(p) {
   h('p', { class: 'mute' }, 'Se comprueba antes de cada llamada: la que esté en marcha puede pasarse.'),
   h('div', { class: 'two' }, field('Máximo de tareas por plan', null, n('maxTasks', s.maxTasks, 1, 20)), sw('second', s.secondOpinion, 'Segunda opinión', 'La otra IA repasa cada plan.')),
   field('Notas para las IAs', 'Tecnologías, estilo, cosas que no deben tocar…', h('textarea', { name: 'notes', id: 's-notes', rows: 4, maxlength: 8000, value: s.notes })),
+  sw('auto', s.auto, 'Aprobar todo solo', 'Los planes empiezan sin preguntarte y lo que pasa la revisión se integra en tu carpeta. Lo que no la pasa, te espera.'),
   sw('fast', s.fast !== false, 'Modo rápido de Codex', 'Si lo tienes puesto en tu Codex, LinkAIs también lo usa: falla menos por saturación, pero gasta más cuota.'),
   sw('open', s.open !== false, 'Claude puede ejecutar programas', 'Como en Claude Code: decide él qué es seguro y no te pregunta. Si lo quitas, solo usa una lista corta de comandos y puede quedarse a medias. Codex trabaja siempre en su zona aislada.'),
   h('h2', { id: 'links-title' }, 'Conexiones'), h('p', { class: 'mute' }, 'Los servidores MCP que ya tienes en Claude y Codex. Al activar uno, las dos IAs pueden usarlo, también para cambiar datos fuera del proyecto. El plan te dirá qué tarea lo usa antes de que lo apruebes.'),
@@ -766,6 +811,7 @@ function palette() {
     { t: 'Añadir proyecto', s: 'Acción', i: 'plus', f: newDialog },
     { t: 'Conectar LM Studio u Ollama', s: 'Acción', i: 'local', f: talk.openLocal }, { t: 'Hablar por voz', s: 'Acción', i: 'mic', f: talk.openVoice },
     ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Añadir conector', s: 'Acción', i: 'link', f: newConnector }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
+    ...(S.id ? [{ t: 'Aprobar todo solo', s: autoOn() ? 'Quitar' : 'Activar', i: 'check', f: () => setTimeout(autoDialog, 170) }, { t: 'No parar hasta el objetivo', s: 'Acción', i: 'refresh', f: () => setTimeout(goalDialog, 170) }] : []),
     { t: 'Qué puedes hacer', s: 'Ayuda', i: 'help', f: () => help.show() },
     { t: isDark() ? 'Tema claro' : 'Tema oscuro', s: 'Acción', i: 'settings', f: () => setTheme(isDark() ? 'light' : 'dark', innerWidth / 2, innerHeight / 3) },
   ];
@@ -868,7 +914,7 @@ function showTour() {
 const help = createHelp({ S, AWAY, NAMES, dialog, closeDialog, act: {
   project: () => setTimeout(newDialog, 170), account: (id) => setTimeout(newAccount, 170, id), connector: () => setTimeout(newConnector, 170),
   local: () => setTimeout(talk.openLocal, 170), voice: () => setTimeout(talk.openVoice, 170), phone: () => setTimeout(phone.open, 170), phones: phone.count, tour: showTour,
-  usage: () => go({ tab: 'usage' }), locked: attempt(checkFiles),
+  auto: () => setTimeout(autoDialog, 170), goal: () => setTimeout(goalDialog, 170), usage: () => go({ tab: 'usage' }), locked: attempt(checkFiles),
   login: attempt(async (id) => { await api('POST', '/api/accounts/login', { provider: id, id: 'main' }); toast('Inicia sesión en la ventana que se ha abierto.'); await loadQuota(); }),
   links: () => { go({ tab: 'settings' }); let n = 0; const t = setInterval(() => { const el = $('links-title'); if (el || ++n > 40) { clearInterval(t); el?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } }, 100); },
   write: (text) => { if (!S.id) return setTimeout(newDialog, 170); go({ tab: 'chat' }); const el = $('msg'); if (!el.value.trim()) { el.value = text; draft(); } setTimeout(() => el.focus(), 180); },

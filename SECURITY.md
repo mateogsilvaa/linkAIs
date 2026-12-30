@@ -9,6 +9,7 @@ Only the latest version of `main` gets fixes.
 ## Known limits
 
 - Claude has no sandbox on Windows. By default, tasks and reviews use Claude Code's `auto` permission mode: it runs programs without asking and blocks what it considers risky, but it can be wrong, and nothing confines it to the working copy. Turn off **Claude puede ejecutar programas** in a project to go back to a short list of allowed commands. Even then, `npm run`, `npm install` and tests execute project code.
+- **Aprobar todo solo** (off by default, per project) removes both approvals: plans start, use the connectors turned on in that project, and are merged when the review passes. If only one AI is available, it reviews its own work. **No parar hasta el objetivo** also starts plans without asking. A linked phone can turn on both.
 - Planning is read-only: Claude Code only allows git commands that read, and Codex runs in its read-only sandbox.
 - **Arreglar permisos** asks for administrator rights through the Windows prompt. It resets the owner and permissions of the project files that Windows will not let you read, and nothing else.
 - **Añadir conector** saves the connector in your own Claude Code settings, keys included. It only works from the PC, not from a phone.

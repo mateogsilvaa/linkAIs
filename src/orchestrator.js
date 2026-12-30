@@ -21,7 +21,7 @@ export const helps = (t) => t.provider !== 'local' && (!!t.subagents || ['high',
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
-export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover }) {
+export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover, onFree = () => {} }) {
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
   const blockedReason = async (id, project, maxAge) => (project?.settings.allow?.[id] === false ? `${NAMES[id]} no tiene permiso para ver este proyecto` : quota.blockedReason(id, project, maxAge));
   const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
@@ -31,6 +31,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   const doing = new Map(); // tarea -> qué está haciendo, para quien abra la app a mitad
   let closing = false;
   const locks = new Set(); // proyectos con una operación de git en curso
+  const due = new Set(); // trabajos terminados que se integran solos
   const changed = (projectId) => emit({ type: 'changed', projectId });
   const say = (projectId, author, text, extra = {}) => {
     db.insert('messages', { project_id: projectId, author, text, created_at: Date.now(), ...extra });
@@ -47,7 +48,12 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     for (const t of db.tasks(r.id)) if (t.status === 'running') db.update('tasks', t.id, { status: 'pending' });
   }
 
-  /** Contextos que las IAs grandes tienen que leer enteros. */
+  for (const p of db.all('SELECT * FROM projects WHERE goal IS NOT NULL')) if (p.goal.state === 'on') db.update('projects', p.id, { goal: { ...p.goal, state: 'paused', why: 'LinkAIs se cerró.' } });
+  const goalOf = (projectId) => db.get('SELECT goal FROM projects WHERE id=?', projectId)?.goal ?? null;
+  const pushing = (projectId) => goalOf(projectId)?.state === 'on';
+  const setGoal = (projectId, row) => { const g = goalOf(projectId); if (g) { db.update('projects', projectId, { goal: { ...g, ...row } }); changed(projectId); } };
+  const park = (projectId, why) => { if (pushing(projectId)) setGoal(projectId, { state: 'paused', why }); };
+
   /** Pone en claro por qué no se ha podido integrar y lo deja en la conversación, donde también lo leen las IAs. */
   async function merge(run) {
     const project = db.project(run.project_id);
@@ -74,6 +80,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     void work(run);
   }
 
+  /** Contextos que las IAs grandes tienen que leer enteros. */
   const contexts = (projectId) => db.all("SELECT * FROM messages WHERE project_id=? AND json_extract(meta,'$.context')=1 AND json_extract(meta,'$.use')=1 ORDER BY id DESC", projectId);
 
   async function team(project) {
@@ -209,6 +216,137 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     { project, role: context ? 'contexto' : 'contestar', signal: ctl.signal });
   }
 
+  /** Lo que tiene que saber quien coordina: la conversación, los trabajos y dónde mirar. */
+  async function brief(project, text, ctl, stage) {
+    const projectId = project.id;
+    const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 5', projectId);
+    const ready = runs.find((r) => r.status === 'ready');
+    const history = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 16', projectId).reverse()
+      .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${m.meta?.context ? '(preparó un documento de contexto)' : clip(m.text, 3000)}`).join('\n\n');
+    const live = openRun(projectId), seen = live ?? ready;
+    const copy = !!seen?.worktree && fs.existsSync(seen.worktree), cwd = copy ? seen.worktree : project.path;
+    if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
+    const hints = await hintsFor(project, cwd, text, ctl.signal);
+    stage('pensar');
+    return { cwd, copy, hints, history, record: db.record(), context: contexts(projectId)[0]?.text,
+      runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') };
+  }
+  /** La otra IA repasa el plan antes de que empiece. */
+  async function opinion(plan, { project, lead, text, b, squad, free, ctx, stage }) {
+    const second = other(lead);
+    if (!project.settings.secondOpinion || plan.tasks.length < 2 || !free(second)) return plan;
+    stage('opinar');
+    try {
+      const { json } = await call(second, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record }) }, { ...ctx, role: 'segunda opinión' });
+      const better = json.changed ? normalizePlan(json.plan, project, squad) : plan;
+      say(project.id, second, json.comment);
+      return better;
+    } catch (e) {
+      if (ctx.signal.aborted) throw e;
+      say(project.id, 'system', `No he podido pedir la segunda opinión: ${e.message}`);
+      return plan;
+    }
+  }
+  /** Guarda el plan. Uno nuevo sustituye al que aún no se había aprobado. */
+  function propose(projectId, plan) {
+    for (const r of db.all("SELECT * FROM runs WHERE project_id=? AND status='proposed'", projectId)) db.update('runs', r.id, { status: 'discarded' });
+    const runId = db.insert('runs', { project_id: projectId, title: plan.title, summary: plan.summary, status: 'proposed', created_at: Date.now() });
+    for (const t of plan.tasks) {
+      db.insert('tasks', { run_id: runId, key: t.key, title: t.title, instructions: t.instructions, kind: t.kind, provider: t.provider, model: t.model, effort: t.effort,
+        subagents: t.subagents, needs_review: t.needs_review && t.kind === 'write', reason: t.reason, depends_on: t.depends_on, connections: t.connections, status: 'pending' });
+    }
+    say(projectId, 'plan', plan.title, { run_id: runId });
+    return runId;
+  }
+
+  /** Una vuelta hacia el objetivo: ver qué falta de verdad y ponerse con ello. */
+  async function pursue(projectId) {
+    const project = db.project(projectId), goal = project.goal, ctl = new AbortController();
+    const stage = (v) => { ctl.stage = v; changed(projectId); };
+    Object.assign(ctl, { since: Date.now(), stage: 'buscar', kind: 'goal' });
+    chatting.set(projectId, ctl); changed(projectId);
+    try {
+      const squad = await team(project), free = (id) => squad.some((t) => t.id === id && !t.blocked);
+      const lead = [project.settings.coordinator, other(project.settings.coordinator)].find(free);
+      if (!lead) throw new Paused(squad.filter((t) => t.id !== 'local').map((t) => t.blocked).filter(Boolean).join('. ') || 'No hay ninguna IA disponible.');
+      const b = await brief(project, goal.text, ctl, stage);
+      const at = b.copy ? await G.git(b.cwd, 'rev-parse', 'HEAD') : null;
+      const still = goal.rounds && at && at === goal.at ? (goal.still ?? 0) + 1 : 0;
+      if (still >= 2) throw new Paused('Llevo dos vueltas sin cambiar nada, así que paro para no gastar cuota. Dime cómo quieres que siga.');
+      const ctx = { project, role: 'objetivo', signal: ctl.signal };
+      const ask = async (id, claim) => (await call(id, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), test: b.copy, open: project.settings.open, schema: P.GOAL_SCHEMA, effort: 'medium', web: project.settings.web,
+        model: id === project.settings.coordinator ? project.settings.coordinatorModel : id === 'claude' ? 'sonnet' : undefined, prompt: P.goalPrompt({ project, team: squad, goal, claim, ...b }) }, ctx)).json;
+      let who = lead, r = await ask(lead), checked = false;
+      const second = other(lead);
+      if (r.state === 'conseguido' && free(second)) {
+        // Darlo por acabado es lo más importante: lo confirma la otra IA.
+        stage('opinar');
+        const v = await ask(second, r.reply).catch((e) => { if (ctl.signal.aborted) throw e; return null; });
+        if (v && v.state !== 'conseguido') { say(projectId, lead, r.reply); who = second; r = v; }
+        checked = !!v;
+      }
+      if (!pushing(projectId)) return;
+      for (const m of (r.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), who);
+      say(projectId, who, r.reply);
+      if (r.state === 'bloqueado') { park(projectId, 'Necesita algo de ti: está en la conversación.'); return; }
+      if (r.state === 'conseguido') {
+        setGoal(projectId, { state: 'done', why: null });
+        const done = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", projectId);
+        say(projectId, 'system', `Objetivo conseguido${goal.rounds ? ` en ${goal.rounds} ${goal.rounds === 1 ? 'vuelta' : 'vueltas'}` : ''}.${checked ? '' : ' La otra IA no estaba disponible para comprobarlo.'}${done && !project.settings.auto ? ' Mira los cambios y decide si los integras.' : ''}`);
+        if (done) due.add(done.id);
+        return;
+      }
+      let plan = normalizePlan(r.plan, project, squad);
+      plan = await opinion(plan, { project, lead: who, text: goal.text, b, squad, free, ctx, stage });
+      if (!pushing(projectId)) return;
+      const runId = propose(projectId, plan);
+      setGoal(projectId, { rounds: goal.rounds + 1, at, still });
+      await approve(runId);
+    } catch (e) {
+      if (closing) return;
+      if (ctl.signal.aborted) return park(projectId, 'Lo has parado tú.');
+      if (e instanceof Paused && !e.busy) { park(projectId, e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo. ${e.message}`); }
+      again(projectId, e);
+    } finally { chatting.delete(projectId); changed(projectId); onFree(projectId); soon(projectId); }
+  }
+  /** Un fallo suelto no para el objetivo: se reintenta, hasta tres veces seguidas. */
+  function again(projectId, e) {
+    const fails = (goalOf(projectId)?.fails ?? 0) + 1;
+    if (fails > 3) { park(projectId, e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo: ha fallado varias veces seguidas. ${e.message}`); }
+    const wait = e.busy ? pollMs * 13 : pollMs / 9;
+    setGoal(projectId, { fails, until: Date.now() + wait });
+    if (e.busy) say(projectId, 'system', `${e.message.split('. ')[0]}. Vuelvo a intentarlo en unos minutos.`);
+    setTimeout(() => tick(projectId), wait + 5).unref();
+  }
+  const soon = (projectId) => setImmediate(() => tick(projectId));
+  /** Qué toca ahora sin que nadie lo pida: seguir con el objetivo o integrar lo terminado. */
+  function tick(projectId) {
+    if (closing || chatting.has(projectId) || locks.has(projectId) || db.waiting(projectId).length) return;
+    const goal = goalOf(projectId), run = openRun(projectId);
+    if (run?.status === 'running') return;
+    if (goal?.state === 'on') {
+      if (goal.until > Date.now()) return;
+      return void (run ? work(run) : pursue(projectId));
+    }
+    for (const id of due) {
+      const r = db.run(id);
+      if (r.project_id !== projectId) continue;
+      due.delete(id);
+      if (r.status === 'ready' && db.project(projectId).settings.auto) return void settle(r);
+    }
+  }
+  /** Integra sin preguntar, solo si la revisión está conforme. */
+  async function settle(run) {
+    const tasks = db.tasks(run.id), bad = tasks.find((t) => t.review && (!t.review.approved || t.review.incomplete));
+    if (bad) return say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${bad.title}» no tiene el visto bueno de la revisión. Míralo y decide.`, { run_id: run.id });
+    try { await locked(run.project_id, () => merge(run)); } catch {
+      if (closing) return;
+      // El motivo ya está en la conversación. Un choque se intenta resolver una vez.
+      const now = db.run(run.id);
+      if (now.trouble === 'choque' && now.status === 'ready' && !tasks.some((t) => t.key.startsWith('choque'))) await locked(run.project_id, () => solve(now)).catch((e) => say(run.project_id, 'system', `No he podido juntar las dos versiones. ${e.message}`, { run_id: run.id }));
+    }
+  }
+
   /** `kind`: vacío para Claude y Codex, 'local' para hablar con la IA local o 'context' para que prepare un contexto. */
   async function chat(projectId, text, kind = null) {
     const project = db.project(projectId);
@@ -221,7 +359,11 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     say(projectId, 'user', text, kind ? { meta: { to: kind } } : {});
     try {
       const running = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
-      if (running && kind !== 'context' && wantsStop(text)) return stop(running);
+      if (kind !== 'context' && wantsStop(text) && (running || pushing(projectId))) {
+        if (running) return stop(running);
+        park(projectId, 'Lo has parado tú.');
+        return say(projectId, 'system', 'He dejado de trabajar en el objetivo. Puedes seguir cuando quieras.');
+      }
       if (kind) {
         if (!(await providers.local.models()).length) throw new Error('La IA local no está en marcha. Abre Ollama o LM Studio y vuelve a intentarlo.');
         const r = await askLocal(project, text, kind, ctl, stage);
@@ -241,29 +383,20 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
         return say(projectId, 'local', `${r.text}\n\nContesto yo porque Claude y Codex no están disponibles en este proyecto ahora mismo. Los planes necesitan al menos a una de las dos.`);
       }
       if (!lead) throw new Paused(squad.filter((t) => t.id !== 'local').map((t) => t.blocked).filter(Boolean).join('. ') || 'No hay ninguna IA disponible.');
-      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 5', projectId);
-      const ready = runs.find((r) => r.status === 'ready');
-      const history = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 16', projectId).reverse()
-        .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${m.meta?.context ? '(preparó un documento de contexto)' : clip(m.text, 3000)}`).join('\n\n');
-      const live = openRun(projectId), seen = live ?? ready;
-      const cwd = seen?.worktree && fs.existsSync(seen.worktree) ? seen.worktree : project.path;
-      if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
-      const hints = await hintsFor(project, cwd, text, ctl.signal);
-      stage('pensar');
+      const b = await brief(project, text, ctl, stage);
       const ctx = { project, role: 'coordinar', signal: ctl.signal };
-      const record = db.record();
       const { json } = await call(lead, {
-        cwd, mode: 'read', look: G.viewEnv(cwd), schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
+        cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
         model: lead === project.settings.coordinator ? project.settings.coordinatorModel : undefined,
-        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, context: contexts(projectId)[0]?.text, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
+        prompt: P.coordinatorPrompt({ project, team: squad, auto: project.settings.auto || pushing(projectId), ...b }),
       }, ctx);
       for (const m of (json.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), lead);
       if (json.action === 'parar' || json.action === 'reanudar') {
         const live = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
         const held = !live && db.get("SELECT * FROM runs WHERE project_id=? AND status='paused' ORDER BY id DESC", projectId);
         say(projectId, lead, json.reply);
-        if (json.action === 'parar' && live) stop(live);
-        if (json.action === 'reanudar' && held) void work(held);
+        if (json.action === 'parar') { if (live) stop(live); else park(projectId, 'Lo has parado tú.'); }
+        if (json.action === 'reanudar') { if (goalOf(projectId)?.state === 'paused') setGoal(projectId, { state: 'on', fails: 0, still: 0, until: 0 }); if (held) void work(held); }
         return;
       }
       if (json.action === 'integrar' || json.action === 'resolver') {
@@ -276,29 +409,12 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       if (!json.has_plan) return say(projectId, lead, json.reply);
       let plan = normalizePlan(json.plan, project, squad);
       say(projectId, lead, json.reply);
-      const second = other(lead);
-      if (project.settings.secondOpinion && plan.tasks.length > 1 && free(second)) {
-        stage('opinar');
-        try {
-          const r = await call(second, { cwd, mode: 'read', look: G.viewEnv(cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record }) }, { ...ctx, role: 'segunda opinión' });
-          if (r.json.changed) plan = normalizePlan(r.json.plan, project, squad);
-          say(projectId, second, r.json.comment);
-        } catch (e) {
-          if (ctl.signal.aborted) throw e;
-          say(projectId, 'system', `No he podido pedir la segunda opinión: ${e.message}`);
-        }
-      }
-      // Un plan nuevo sustituye al que aún no se había aprobado.
-      for (const r of db.all("SELECT * FROM runs WHERE project_id=? AND status='proposed'", projectId)) db.update('runs', r.id, { status: 'discarded' });
-      const runId = db.insert('runs', { project_id: projectId, title: plan.title, summary: plan.summary, status: 'proposed', created_at: Date.now() });
-      for (const t of plan.tasks) {
-        db.insert('tasks', { run_id: runId, key: t.key, title: t.title, instructions: t.instructions, kind: t.kind, provider: t.provider, model: t.model, effort: t.effort,
-          subagents: t.subagents, needs_review: t.needs_review && t.kind === 'write', reason: t.reason, depends_on: t.depends_on, connections: t.connections, status: 'pending' });
-      }
-      say(projectId, 'plan', plan.title, { run_id: runId });
+      plan = await opinion(plan, { project, lead, text, b, squad, free, ctx, stage });
+      const runId = propose(projectId, plan);
+      if (project.settings.auto || pushing(projectId)) await approve(runId);
     } catch (e) {
       say(projectId, 'system', ctl.signal.aborted ? 'Respuesta cancelada.' : `No he podido contestar. ${e.message}`);
-    } finally { chatting.delete(projectId); changed(projectId); }
+    } finally { chatting.delete(projectId); changed(projectId); soon(projectId); }
   }
 
   /** La IA elegida o, si ha llegado a su tope, la otra. */
@@ -430,12 +546,14 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const self = tasks.filter((t) => t.review?.by === t.provider).length;
       const files = (k, w) => (k ? [`${k} de ${w}`] : []);
       const what = !n ? '' : !n.all ? ' No ha cambiado ningún archivo.' : ` Ha cambiado ${n.all} ${n.all === 1 ? 'archivo' : 'archivos'}: ${[...files(n.code, 'código'), ...files(n.tests, 'pruebas'), ...files(n.rest, 'datos, imágenes o documentos')].join(', ')}.`;
-      say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
+      say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''}${pushing(project.id) ? ' Compruebo si falta algo para el objetivo.' : project.settings.auto ? '' : ' Mira los cambios y decide si los integras.'}`, { run_id: run.id });
+      if (pushing(project.id)) setGoal(project.id, { fails: 0, until: 0 }); else due.add(run.id);
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
       const kept = saved == null ? '' : saved ? ` El progreso está guardado (${saved} ${saved === 1 ? 'archivo' : 'archivos'}): al reanudar sigue donde estaba.` : ' Aún no había cambios en los archivos. Puedes reanudarlo cuando quieras.';
       say(project.id, 'system', `«${run.title}» está en pausa. ${e.message}${kept}`, { run_id: run.id });
-    } finally { active.delete(run.id); changed(run.project_id); }
+      if (pushing(project.id) && !closing) { if (ctl.signal.aborted || (e instanceof Paused && !e.busy)) park(project.id, e.message); else again(project.id, e); }
+    } finally { active.delete(run.id); changed(run.project_id); soon(run.project_id); }
   }
 
   const need = (id, ...statuses) => {
@@ -447,11 +565,60 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   async function locked(projectId, fn) {
     if (locks.has(projectId)) throw new Error('Hay otra operación en curso en este proyecto.');
     locks.add(projectId);
-    try { return await fn(); } finally { locks.delete(projectId); }
+    try { return await fn(); } finally { locks.delete(projectId); soon(projectId); }
   }
 
+  function approve(id, { apart } = {}) {
+    const run = need(id, 'proposed'), live = openRun(run.project_id);
+    // Un solo frente: lo nuevo se suma al trabajo abierto, salvo que se pida aparte.
+    if (live && !(apart === true && live.status === 'paused')) return locked(run.project_id, async () => {
+      const titles = db.tasks(run.id).map((t) => t.title);
+      db.joinRun(run.id, live.id);
+      say(run.project_id, 'system', `Añadido a «${live.title}»: ${titles.join(', ')}.`, { run_id: live.id });
+      if (live.status === 'paused') void work(live);
+    });
+    return locked(run.project_id, async () => {
+      const project = db.project(run.project_id);
+      const ready = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", project.id);
+      if (ready) {
+        // Continúa sobre el resultado que aún no se ha integrado.
+        db.update('runs', ready.id, { status: 'continued', trouble: null, error: null });
+        setRun(run, { branch: ready.branch, base: ready.base, base_sha: ready.base_sha, worktree: ready.worktree });
+      } else {
+        const branch = `aip/${run.id}-${run.created_at.toString(36)}`;
+        const worktree = path.join(home, 'worktrees', `${project.id}-${run.id}`);
+        const { base, sha } = await G.addWorktree(project.path, worktree, branch, (e) => emit({ type: 'prepare', projectId: project.id, runId: run.id, ...e }));
+        if ((await G.extras(project.path, worktree))?.noRoom) say(project.id, 'system', 'Queda poco espacio en el disco, así que este trabajo no lleva copia de los archivos pesados. Las IAs pueden leerlos en tu carpeta, pero no cambiarlos.');
+        setRun(run, { branch, base, base_sha: sha, worktree });
+      }
+      void work(run);
+    });
+  }
+
+  /** Modo «no parar»: vueltas hasta llegar al objetivo o al tope de cuota. */
+  const goal = {
+    start(projectId, text) {
+      if (pushing(projectId)) throw new Error('Ya hay un objetivo en marcha. Páralo antes de poner otro.');
+      db.update('projects', projectId, { goal: { text, state: 'on', rounds: 0, fails: 0, still: 0, since: Date.now() } });
+      say(projectId, 'user', text, { meta: { goal: true } });
+      soon(projectId);
+    },
+    stop(projectId) {
+      park(projectId, 'Lo has parado tú.');
+      if (chatting.get(projectId)?.kind === 'goal') chatting.get(projectId).abort(new Error('Cancelado'));
+      const run = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
+      if (run) stop(run);
+    },
+    resume(projectId) {
+      if (goalOf(projectId)?.state !== 'paused') throw new Error('No hay ningún objetivo en pausa.');
+      setGoal(projectId, { state: 'on', why: null, fails: 0, still: 0, until: 0 });
+      soon(projectId);
+    },
+    clear(projectId) { if (pushing(projectId)) goal.stop(projectId); db.update('projects', projectId, { goal: null }); changed(projectId); },
+  };
+
   return {
-    chat, work, normalizePlan,
+    chat, work, normalizePlan, approve, goal, pushing,
     doing: (runs) => Object.fromEntries(runs.flatMap((r) => r.tasks).filter((t) => doing.has(t.id)).map((t) => [t.id, doing.get(t.id)])),
     busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, kind: c?.kind ?? null, since: c?.since ?? null }; },
     async improve(projectId, text) {
@@ -477,32 +644,6 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       setTask(run, task, { provider, ...(provider === 'local' ? { connections: [] } : {}), model: model.id, effort: model.efforts.includes(task.effort) ? task.effort : '', reason: 'Lo has asignado tú.' });
     },
     cancelChat: (projectId) => chatting.get(projectId)?.abort(new Error('Cancelado')),
-    approve: (id, { apart } = {}) => {
-      const run = need(id, 'proposed'), live = openRun(run.project_id);
-      // Un solo frente: lo nuevo se suma al trabajo abierto, salvo que se pida aparte.
-      if (live && !(apart === true && live.status === 'paused')) return locked(run.project_id, async () => {
-        const titles = db.tasks(run.id).map((t) => t.title);
-        db.joinRun(run.id, live.id);
-        say(run.project_id, 'system', `Añadido a «${live.title}»: ${titles.join(', ')}.`, { run_id: live.id });
-        if (live.status === 'paused') void work(live);
-      });
-      return locked(run.project_id, async () => {
-        const project = db.project(run.project_id);
-        const ready = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", project.id);
-        if (ready) {
-          // Continúa sobre el resultado que aún no se ha integrado.
-          db.update('runs', ready.id, { status: 'continued', trouble: null, error: null });
-          setRun(run, { branch: ready.branch, base: ready.base, base_sha: ready.base_sha, worktree: ready.worktree });
-        } else {
-          const branch = `aip/${run.id}-${run.created_at.toString(36)}`;
-          const worktree = path.join(home, 'worktrees', `${project.id}-${run.id}`);
-          const { base, sha } = await G.addWorktree(project.path, worktree, branch, (e) => emit({ type: 'prepare', projectId: project.id, runId: run.id, ...e }));
-          if ((await G.extras(project.path, worktree))?.noRoom) say(project.id, 'system', 'Queda poco espacio en el disco, así que este trabajo no lleva copia de los archivos pesados. Las IAs pueden leerlos en tu carpeta, pero no cambiarlos.');
-          setRun(run, { branch, base, base_sha: sha, worktree });
-        }
-        void work(run);
-      });
-    },
     resume: (id) => {
       const run = need(id, 'paused'), open = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", run.project_id);
       if (open) throw new Error(`«${open.title}» está en marcha. Páusalo antes: su progreso se guarda.`);

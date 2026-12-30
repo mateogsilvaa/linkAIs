@@ -32,6 +32,8 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🔋 **Your quota lasts.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
 - 🛠️ **They can really work.** They run tests and programs and read the git history, as in Claude Code and Codex.
 - ⚡ **It goes in parallel.** Research runs side by side and big tasks are split between subagents. If you ask for something else halfway, it joins the job in progress.
+- 🎯 **Give them a goal and leave.** They plan, work, check what is missing and go again until it is done, your quota limit is reached or they need you. Your folder waits for you.
+- ✅ **Skip the approvals, if you want.** Per project: plans start by themselves and whatever passes review is merged. Off by default.
 - 👥 **Several accounts of the same AI.** Personal and work, Claude and Codex. You choose which one each project uses.
 - 🔌 **Your connectors.** The MCP servers you have in Claude Code and Codex are already there. For a new one, paste its address or command.
 - 🔀 **Merging that explains itself.** If a job clashes with your own changes, LinkAIs says why, and one button asks the AIs to join both versions. You can also just write "merge it" in the chat.
@@ -110,6 +112,19 @@ What you already use in Claude Code or Codex appears in **Ajustes → Conexiones
 For a new one, click **Añadir conector** and paste what the service gives you: an `https://` address, a command such as `npx -y …`, or a JSON block. LinkAIs saves it in Claude Code. Connectors that need you to sign in on a web page may not work; look for one that takes a key.
 
 Plans tell you which task will use each connector before you approve.
+
+</details>
+
+<details>
+<summary><b>Let them work without asking you</b></summary>
+<br>
+
+Click the logo next to the message box.
+
+- **Aprobar todo solo.** Plans start on their own, and jobs are merged into your folder when they pass review. If the review finds problems, the job waits for you. Connectors turned on in the project can be used too, and what they change outside is not undone.
+- **No parar hasta el objetivo.** Write what you want and how to tell that it is done. The AIs work in rounds, always in a copy. They stop when both agree it is done, at the limits you set in **Consumo**, after two rounds without changes, or when they need something from you. The bar above the message box shows the round and lets you stop.
+
+A goal can use a lot of quota: check your limits first. If you close LinkAIs, it stays paused until you click **Seguir**.
 
 </details>
 

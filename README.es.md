@@ -32,6 +32,8 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 🔋 **La cuota te dura.** Lee el uso real de los dos planes y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
 - 🛠️ **Trabajan de verdad.** Ejecutan pruebas y programas y consultan el historial de git, como en Claude Code y Codex.
 - ⚡ **Trabaja en paralelo.** Las investigaciones van a la vez y las tareas grandes se reparten entre subagentes. Si pides algo más a mitad, se suma al trabajo en marcha.
+- 🎯 **Dales un objetivo y vete.** Planifican, trabajan, comprueban qué falta y vuelven a empezar hasta conseguirlo, llegar a tu tope de cuota o necesitarte. Tu carpeta te espera.
+- ✅ **Sin aprobaciones, si quieres.** En cada proyecto: los planes empiezan solos y lo que pasa la revisión se integra. Viene apagado.
 - 👥 **Varias cuentas de la misma IA.** La personal y la del trabajo, de Claude y de Codex. Eliges cuál usa cada proyecto.
 - 🔌 **Tus conectores.** Los servidores MCP que tienes en Claude Code y Codex ya aparecen. Si es nuevo, pega su dirección o su comando.
 - 🔀 **Integrar sin sustos.** Si un trabajo choca con tus cambios, LinkAIs te dice por qué, y un botón pide a las IAs que junten las dos versiones. También puedes escribir «intégralo» en el chat.
@@ -110,6 +112,19 @@ Lo que ya usas en Claude Code o en Codex aparece en **Ajustes → Conexiones**. 
 Si es nuevo, pulsa **Añadir conector** y pega lo que te dé el servicio: una dirección `https://`, un comando como `npx -y …` o un bloque JSON. LinkAIs lo guarda en Claude Code. Los que piden entrar con tu cuenta en una web puede que no funcionen; busca si ofrecen una clave.
 
 El plan te dice qué tarea usará cada conector antes de que lo apruebes.
+
+</details>
+
+<details>
+<summary><b>Que trabajen sin preguntarte</b></summary>
+<br>
+
+Pulsa el logo que hay junto a la caja de texto.
+
+- **Aprobar todo solo.** Los planes empiezan solos y los trabajos se integran en tu carpeta cuando pasan la revisión. Si la revisión ve problemas, te esperan. También pueden usar los conectores activados en el proyecto, y lo que cambien fuera no se deshace.
+- **No parar hasta el objetivo.** Escribe qué quieres y cómo se sabrá que está conseguido. Las IAs trabajan por vueltas, siempre en una copia. Paran cuando las dos lo dan por conseguido, al llegar a los topes que pusiste en **Consumo**, tras dos vueltas sin cambios o si necesitan algo de ti. La barra de encima de la caja de texto dice la vuelta y te deja parar.
+
+Un objetivo puede gastar mucha cuota: mira antes tus topes. Si cierras LinkAIs, se queda en pausa hasta que pulses **Seguir**.
 
 </details>
 

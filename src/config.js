@@ -29,6 +29,8 @@ export const DEFAULT_PROJECT_SETTINGS = {
   fast: true,
   // Claude puede ejecutar lo que necesite, con su propio control de riesgos. Si se quita, solo una lista corta.
   open: true,
+  // Los planes empiezan solos y lo que pasa la revisión se integra solo.
+  auto: false,
   notes: '',
 };
 

@@ -17,6 +17,8 @@ const ART = {
   phone: () => i('mobile', i('mine'), i('yours claude'), i('mine'), i('yours codex')),
   voice: () => i('wave', ...many(17, (x) => h('i', { style: { '--h': `${22 + Math.round(70 * Math.abs(Math.sin(x * 1.35) * Math.sin((x + 1) * 0.175)))}%`, '--d': `${x * -90}ms` } }))),
   merge: () => [i('sheet', i('add'), i('add'), i('del')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
+  auto: () => [i('checks', i('job', icon('check'), 'Plan'), i('job', icon('check'), 'Revisión')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
+  goal: () => i('loop', h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, h('circle', { cx: 60, cy: 60, r: 46 }), h('circle', { cx: 60, cy: 60, r: 46, class: 'go' })), i('orb me', icon('check'))),
   more: () => i('talk', i('job', icon('check'), 'Reservas'), i('mine', 'Y añade un mapa'), i('job on', i('spin'), 'Mapa')),
   quota: () => i('bars', i('claude', i('')), i('codex', i(''))),
 };
@@ -59,6 +61,16 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         h('div', { class: 'btns' }, !AWAY && btn('Añadir conector', 'plus', act.connector), S.id && btn('Ver los que tengo', 'link', act.links, 'quiet'))]],
       ['phone', 'phone', 'Tu móvil', 'Sigue los trabajos desde cualquier sitio', AWAY ? ['ok', 'Conectado'] : phone ? ['ok', phone === 1 ? '1 móvil' : `${phone} móviles`] : optional, () => [
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
+    ]], ['Que trabajen solas', [
+      ['auto', 'check', 'Aprobar solo', 'Los planes empiezan y se integran sin preguntarte', S.data?.project.settings.auto ? ['ok', 'Activado'] : optional, () => [
+        h('p', {}, 'Tú pides y ellas hacen el resto. Los planes empiezan solos y lo que pasa la revisión llega a tu carpeta.'),
+        steps('Pulsa el logo que hay junto a la caja de texto.', 'Elige «Aprobar todo solo» y actívalo. Es para ese proyecto.', 'Si la revisión ve un problema, no se integra: te espera.'),
+        h('div', { class: 'btns' }, btn(S.data?.project.settings.auto ? 'Quitarlo' : 'Activarlo aquí', 'check', act.auto))]],
+      ['goal', 'refresh', 'Sin parar', 'Dan vueltas hasta conseguir tu objetivo', S.data?.project.goal?.state === 'on' ? ['wait', 'En marcha'] : optional, () => [
+        h('p', {}, 'Escribe un objetivo grande. Planifican, trabajan, comprueban qué falta y vuelven a empezar. Cuando una dice que está conseguido, lo comprueba la otra.'),
+        steps('Di qué quieres y cómo se sabrá que está conseguido.', 'Mira tus topes en Consumo: es lo máximo que pueden gastar.', 'Encima de la caja de texto ves la vuelta por la que van y puedes parar cuando quieras.'),
+        h('p', { class: 'mute' }, 'Trabajan en una copia. Tu carpeta no cambia hasta el final, y solo si tienes puesto «Aprobar solo» o lo integras tú.'),
+        h('div', { class: 'btns' }, btn('Poner un objetivo', 'play', act.goal))]],
     ]], ['En el día a día', [
       ['voice', 'mic', 'Hablar', 'En vez de escribir. Tu voz no sale de tu ordenador', S.voice?.state === 'ready' ? ['ok', 'Activado'] : optional, () => [
         steps('Activa la voz una vez. Se descargan 199 MB.', 'Pulsa el micrófono de la caja de texto y habla.', 'Vuelve a pulsarlo y revisa el texto antes de enviarlo.'), pc(btn(S.voice?.state === 'ready' ? 'Probar la voz' : 'Activar la voz', 'mic', act.voice))]],

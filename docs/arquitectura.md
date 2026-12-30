@@ -27,6 +27,20 @@ Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, a
 
 Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Solo hay un trabajo abierto a la vez: si apruebas un plan con otro en marcha o en pausa, sus tareas se suman detrás. Con uno en pausa también puedes empezar el nuevo aparte. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
 
+## Sin preguntar
+
+Las dos opciones están en el menú del logo, junto a la caja de texto, y vienen apagadas.
+
+**Aprobar todo solo** (`settings.auto`, por proyecto). El plan se aprueba al proponerse y el trabajo se integra al terminar si ninguna revisión lo rechaza ni quedó a medias. Un choque con tus cambios se intenta resolver una vez. Lo que ya esperaba tu respuesta al activarlo sigue esperando.
+
+**No parar hasta el objetivo** (`projects.goal`). Cada vuelta:
+
+1. Quien coordina compara el objetivo con lo que hay en la copia. Puede ejecutar las pruebas.
+2. Si falta algo, propone tareas, que empiezan solas y siguen sobre el mismo resultado.
+3. Si dice que está conseguido, la otra IA lo comprueba. Si no está de acuerdo, se da otra vuelta. Si no está disponible, se avisa.
+
+Al acabar, se integra solo si está puesto «Aprobar todo solo». Se detiene al llegar al tope de cuota, tras dos vueltas sin cambios, después de tres reintentos fallidos, si necesita algo de la persona o si lo paras. No vuelve a empezar sin que pulses «Seguir», tampoco al abrir de nuevo la app. Lo que escribas mientras tanto se atiende entre vuelta y vuelta. Mientras hay un objetivo en marcha, el motor no se reinicia para actualizarse.
+
 ## Si no se puede integrar
 
 Tu carpeta queda como estaba, el motivo se escribe en la conversación (así también lo leen las IAs) y el trabajo guarda su causa en `runs.trouble`:
@@ -159,6 +173,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 - Las claves de API de Anthropic y OpenAI del entorno se quitan antes de lanzar las IAs.
 - Los commits de las copias de trabajo no pasan por los ganchos de git ni por la firma del proyecto. La integración en tu rama sí.
 - **Claude no tiene sandbox en Windows.** Al hacer y revisar tareas usa el modo `auto` de Claude Code: ejecuta programas sin preguntar y corta lo que ve peligroso, pero puede equivocarse. En cada proyecto se puede volver a una lista corta de comandos. Aun así, `npm run`, `npm install` y las pruebas ejecutan código sin aislar.
+- Con «Aprobar todo solo» nadie ve el plan ni los cambios antes de que lleguen a tu carpeta. Un móvil vinculado también puede activarlo.
 - Quien planifica solo lee. Puede consultar el historial de git, también el de las carpetas que lo tienen aparte.
 - Los conectores que añades desde LinkAIs se guardan en la configuración de Claude Code, con sus claves.
 - **Lo que una conexión cambie fuera del proyecto no se deshace** al descartar el trabajo.
