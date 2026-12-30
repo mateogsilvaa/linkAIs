@@ -23,7 +23,7 @@ En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
-Si la plataforma se cierra a medias, el trabajo queda en pausa. Al reanudar se repite la tarea que estaba a medias y se conservan las terminadas.
+Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Un trabajo en pausa no impide empezar otro.
 
 ## Quién hace qué
 
@@ -41,6 +41,7 @@ El coordinador decide con estas reglas y con los resultados reales de todos tus 
 
 - **Por plan:** 80 % por defecto en la ventana corta y en la semanal de cada IA. Se lee de tu cuenta, así que incluye lo que gastas fuera de LinkAIs. Se comprueba antes de cada llamada y cada 45 segundos mientras trabaja.
 - **Por proyecto:** tokens por IA en 7 días, sin contar caché. Desactivado por defecto. También se comprueba antes de cada llamada y cada 45 segundos, pero una llamada solo suma sus tokens al terminar, así que puede pasarse.
+- **Si un modelo está saturado:** se prueba una segunda vez y se pasa a otro modelo de la misma IA o, si no queda ninguno, a la otra IA.
 - **Al llegar al tope:** la tarea que aún no ha empezado pasa a la otra IA. Si el tope llega a mitad de una tarea, o ninguna está disponible, el trabajo se pausa.
 - **Si no se puede leer la cuota:** se acepta una lectura de hasta 15 minutos. Si es más antigua, esa IA no se usa.
 
