@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LIMITS, DEFAULT_PROJECT_SETTINGS } from './config.js';
 
-const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections', 'goal']);
+const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections', 'goal', 'files']);
 const parse = (row) => {
   if (!row) return row;
   const out = { ...row };
@@ -48,6 +48,7 @@ export function openDb(file) {
   column('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   column('runs', 'trouble', 'TEXT'); // por qué no se pudo integrar: 'choque', 'permisos', 'guardar', 'tuyos' u 'otro'
   column('inbox', 'kind', 'TEXT'); // a quién va: null, 'local' o 'context'
+  column('inbox', 'files', 'TEXT'); // lo que lleva adjunto
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');
   column('tasks', 'base_sha', 'TEXT'); // desde dónde empezó: si está, lo hecho a medias se conserva
@@ -92,11 +93,11 @@ export function openDb(file) {
     kv: (key) => { const r = db.prepare('SELECT value FROM kv WHERE key=?').get(key); return r ? JSON.parse(r.value) : null; },
     setKv(key, v) { db.prepare('INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(v)); },
     /** Mensajes que llegan con su propio número: si el móvil lo envía dos veces, solo cuenta una. */
-    receive(id, projectId, text, kind = null) {
+    receive(id, projectId, text, kind = null, files = []) {
       db.prepare('DELETE FROM inbox WHERE done=1 AND created_at<?').run(Date.now() - 30 * 864e5);
-      return db.prepare('INSERT OR IGNORE INTO inbox(id, project_id, text, kind, created_at) VALUES(?,?,?,?,?)').run(id, projectId, text, kind, Date.now()).changes > 0;
+      return db.prepare('INSERT OR IGNORE INTO inbox(id, project_id, text, kind, files, created_at) VALUES(?,?,?,?,?,?)').run(id, projectId, text, kind, files.length ? JSON.stringify(files) : null, Date.now()).changes > 0;
     },
-    waiting: (projectId) => all('SELECT id, text, kind FROM inbox WHERE project_id=? AND done=0 ORDER BY rowid', projectId),
+    waiting: (projectId) => all('SELECT id, text, kind, files FROM inbox WHERE project_id=? AND done=0 ORDER BY rowid', projectId),
     taken: (id) => db.prepare('UPDATE inbox SET done=1 WHERE id=?').run(id),
     /** Guarda una decisión duradera; las más antiguas salen al pasar de 40. */
     remember(projectId, text, author) {

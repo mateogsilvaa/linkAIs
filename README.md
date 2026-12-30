@@ -38,6 +38,7 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🔌 **Your connectors.** The MCP servers you have in Claude Code and Codex are already there. For a new one, paste its address or command.
 - 🔀 **Merging that explains itself.** If a job clashes with your own changes, LinkAIs says why, and one button asks the AIs to join both versions. You can also just write "merge it" in the chat.
 - 👋 **It shows you how.** One illustrated screen has everything LinkAIs can do, what is already connected, and the button for the rest.
+- 📎 **Attach files.** Photos, documents, data or a ZIP, from the PC or the phone. Click, drop or paste. Every AI on the job can open them.
 - 🎙️ **Talk instead of typing.** On the PC and on the phone. Your voice becomes text on your own computer and is never sent out.
 - 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
 - 📁 **Any folder works.** Git repositories and plain folders, large files included.

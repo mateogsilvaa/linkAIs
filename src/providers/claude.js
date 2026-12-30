@@ -39,8 +39,8 @@ export const claude = {
     if (web) tools.push('WebSearch', 'WebFetch');
     // Para mirar el historial no hace falta permiso: Claude Code ya deja leer con git y corta lo que escribe.
     const allowed = [...(mode === 'write' || auto ? COMMANDS : []).map((c) => `Bash(${c})`), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`),
-      // Solo lectura en la carpeta original, para lo que no cabe en la copia.
-      ...(readAlso ? [`Read(/${readAlso.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')}/**)`] : [])];
+      // Solo lectura en la carpeta original, para lo que no cabe en la copia, y en lo que ha subido la persona.
+      ...[readAlso ?? []].flat().map((d) => `Read(/${d.replace(/^(\w):/, (_, l) => `/${l.toLowerCase()}`).replaceAll('\\', '/')}/**)`)];
     const args = ['-p', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence',
       '--tools', tools.join(','), '--permission-mode', auto ? 'auto' : mode === 'write' ? 'acceptEdits' : 'dontAsk'];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));

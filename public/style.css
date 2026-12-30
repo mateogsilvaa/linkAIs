@@ -414,3 +414,17 @@ dialog.guide-dlg{width:min(920px,calc(100vw - 24px))}
 @media(max-width:900px){#login>.run{scroll-margin-top:calc(var(--top) + 72px)}#v-chat.has-job .inner{padding-bottom:calc(var(--bot) + var(--keys) + 146px)}#job{background:var(--bar)}.typing #job{display:none}}
 @media(max-width:600px){.g-tiles{grid-template-columns:1fr 1fr;gap:10px}.g-tile{border-radius:22px}.g-art{height:108px}.g-tiles .g-art>*{zoom:.84}.g-one .g-art{height:172px}.g-one .g-art>*{zoom:1.25}.g-name{padding:9px 12px 11px;display:grid;align-content:start}}
 @media(prefers-reduced-motion:reduce){.hub line,.spin,.wave i{animation:none}}
+
+/* Archivos adjuntos */
+#composer{flex-wrap:wrap}#msg{min-width:0}#clip{color:var(--mute)}#clip:hover{color:var(--ink)}#picker{display:none}
+#clips{order:-1;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:7px;padding:3px 3px 5px;max-height:172px;overflow-y:auto;overscroll-behavior:contain}#clips[hidden]{display:none}
+.clip{position:relative;display:flex;align-items:center;gap:9px;max-width:280px;min-width:0;padding:5px 4px 5px 6px;border-radius:19px;background:var(--press);overflow:hidden;animation:rise .28s var(--soft)}
+.clip::before{content:"";position:absolute;inset:0;width:var(--pct);background:var(--codex-f);opacity:0;transition:width .25s linear,opacity .4s}.clip.is-up::before{opacity:.22}.clip.is-bad{box-shadow:inset 0 0 0 2px var(--bad-f)}.clip>*{position:relative}
+.clip>span,.file>span{min-width:0;flex:1;display:grid;line-height:1.25}.clip b,.file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px;font-weight:600}.clip small,.file small{font-size:13px;color:var(--mute)}
+.clip>img,.clip>i,.file>i{flex:none;width:38px;height:38px;border-radius:13px;object-fit:cover}.clip>i,.file>i{display:grid;place-items:center;font-style:normal;font-size:10.5px;font-weight:750;letter-spacing:.02em;background:var(--fill)}.clip .round.small{min-height:34px;width:34px}
+.files{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:flex-end;gap:7px;max-width:78%}.msg.user:has(.files){flex-direction:column;align-items:flex-end;gap:7px}
+.photo{display:block;border-radius:20px;overflow:hidden;background:var(--press)}.photo img{display:block;height:150px;width:auto;min-width:72px;max-width:min(300px,70vw);object-fit:cover}
+.file{display:flex;align-items:center;gap:10px;max-width:280px;padding:6px 15px 6px 7px;border-radius:19px;background:var(--fill);color:inherit;text-decoration:none}.file[href]:hover{background:var(--press)}
+body.dropping::after{content:"Suelta aquí tus archivos";position:fixed;inset:14px;z-index:60;display:grid;place-items:center;border-radius:34px;border:3px dashed var(--codex-f);background:light-dark(#ffffffd9,#1d1b26d9);font-size:26px;font-weight:650;opacity:1;transition:none;pointer-events:none}
+@media(max-width:900px){.files{max-width:88%}}
+@media(max-width:480px){#clip{width:40px}#composer:has(#msg:not(:placeholder-shown)) #clip,#composer.hearing #clip{display:none}.clip,.file{max-width:100%}.clip{flex:1 1 200px}}

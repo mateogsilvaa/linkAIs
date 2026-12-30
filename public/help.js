@@ -16,6 +16,7 @@ const ART = {
   links: () => i('hub', h('svg', { viewBox: '0 0 200 120', 'aria-hidden': 'true' }, [[34, 26], [166, 26], [34, 94], [166, 94]].map(([x, y]) => h('line', { x1: 100, y1: 60, x2: x, y2: y }))), h('img', { src: 'icon.svg', alt: '', width: 44, height: 44 }), ...['Notion', 'GitHub', 'Datos', 'Correo'].map((n) => i('spot', n))),
   phone: () => i('mobile', i('mine'), i('yours claude'), i('mine'), i('yours codex')),
   voice: () => i('wave', ...many(17, (x) => h('i', { style: { '--h': `${22 + Math.round(70 * Math.abs(Math.sin(x * 1.35) * Math.sin((x + 1) * 0.175)))}%`, '--d': `${x * -90}ms` } }))),
+  files: () => [i('orb me', icon('clip')), i('arrow', icon('back')), i('checks', i('job', icon('check'), 'Foto.jpg'), i('job', icon('check'), 'Guía.pdf'))],
   merge: () => [i('sheet', i('add'), i('add'), i('del')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
   auto: () => [i('checks', i('job', icon('check'), 'Plan'), i('job', icon('check'), 'Revisión')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
   goal: () => i('loop', h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, h('circle', { cx: 60, cy: 60, r: 46 }), h('circle', { cx: 60, cy: 60, r: 46, class: 'go' })), i('orb me', icon('check'))),
@@ -72,6 +73,9 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         h('p', { class: 'mute' }, 'Trabajan en una copia. Tu carpeta no cambia hasta el final, y solo si tienes puesto «Aprobar solo» o lo integras tú.'),
         h('div', { class: 'btns' }, btn('Poner un objetivo', 'play', act.goal))]],
     ]], ['En el día a día', [
+      ['files', 'clip', 'Adjuntar archivos', 'Fotos, documentos, datos o un ZIP', null, () => [
+        steps('Pulsa el clip de la caja de texto. En el ordenador también puedes soltar los archivos en la ventana o pegar una captura.', 'Escribe qué quieres que hagan con ellos y envía.'),
+        h('p', { class: 'mute' }, 'Hasta 10 por mensaje y 100 MB cada uno. Se guardan en tu ordenador, fuera de la carpeta del proyecto. La IA local solo puede leer los de texto.')]],
       ['voice', 'mic', 'Hablar', 'En vez de escribir. Tu voz no sale de tu ordenador', S.voice?.state === 'ready' ? ['ok', 'Activado'] : optional, () => [
         steps('Activa la voz una vez. Se descargan 199 MB.', 'Pulsa el micrófono de la caja de texto y habla.', 'Vuelve a pulsarlo y revisa el texto antes de enviarlo.'), pc(btn(S.voice?.state === 'ready' ? 'Probar la voz' : 'Activar la voz', 'mic', act.voice))]],
       ['merge', 'merge', 'Integrar los cambios', 'Pasan a tu carpeta solo cuando tú lo dices', null, () => [

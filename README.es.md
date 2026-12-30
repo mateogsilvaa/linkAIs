@@ -38,6 +38,7 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 🔌 **Tus conectores.** Los servidores MCP que tienes en Claude Code y Codex ya aparecen. Si es nuevo, pega su dirección o su comando.
 - 🔀 **Integrar sin sustos.** Si un trabajo choca con tus cambios, LinkAIs te dice por qué, y un botón pide a las IAs que junten las dos versiones. También puedes escribir «intégralo» en el chat.
 - 👋 **Te enseña cómo.** Una pantalla ilustrada reúne todo lo que puede hacer LinkAIs, lo que ya tienes conectado y el botón para lo demás.
+- 📎 **Adjunta archivos.** Fotos, documentos, datos o un ZIP, desde el ordenador o el móvil. Elige, suelta o pega. Todas las IAs del trabajo pueden abrirlos.
 - 🎙️ **Habla en vez de escribir.** En el ordenador y en el móvil. Tu voz se convierte en texto en tu propio ordenador y no sale de él.
 - 📱 **Síguelo desde el móvil.** Tu ordenador es el servidor. Lo que escribas con él apagado se envía cuando vuelve.
 - 📁 **Vale cualquier carpeta.** Repositorios de git y carpetas normales, también con archivos pesados.

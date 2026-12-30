@@ -6,6 +6,7 @@ import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
 import { openDb } from './db.js';
 import { createQuota } from './quota.js';
 import { createHelper } from './helper.js';
+import { createFiles } from './files.js';
 import { createOrchestrator } from './orchestrator.js';
 import { randomUUID } from 'node:crypto';
 import { prepareRepo, isRepoRoot, useApart, left, locked } from './git.js';
@@ -43,6 +44,12 @@ async function audioOf(req) {
   return Buffer.concat(parts);
 }
 
+/** Un archivo subido llega tal cual. El tipo obliga al navegador a pedir permiso si lo intenta otra web. */
+function rawOf(req) {
+  if (req.headers['content-type'] !== 'application/octet-stream') throw Object.assign(new Error('Se esperaba un archivo'), { code: 415 });
+  return req;
+}
+
 async function bodyOf(req) {
   const no = (code, m) => { throw Object.assign(new Error(m), { code }); };
   if (!req.headers['content-type']?.startsWith('application/json')) no(415, 'Se esperaba JSON');
@@ -63,7 +70,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const voice = createVoice({ home, emit, ...voiceOpts });
   providers.local.configure?.(db.kv('local'));
   const helper = createHelper({ address: () => `http://127.0.0.1:${server.address().port}` });
-  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections, helper, onFree: (id) => next(id) });
+  const files = createFiles({ home });
+  const orch = createOrchestrator({ db, files, providers, quota, accounts, emit, home, pollMs, connections, helper, onFree: (id) => next(id) });
   let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
   const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
@@ -71,11 +79,11 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const stop = orch.shutdown;
   orch.shutdown = () => { closing = true; clearInterval(beat); far.close(); stop(); };
   /** Atiende el mensaje y, al acabar, los que hayan llegado mientras tanto. */
-  const chat = (id, message, kind) => { void orch.chat(id, message, kind).catch(() => {}).finally(() => next(id)); };
+  const chat = (id, message, kind, attached) => { void orch.chat(id, message, kind, attached).catch(() => {}).finally(() => next(id)); };
   const next = (id) => {
     if (closing || orch.busy(id).chatting) return;
     const [m] = db.waiting(id);
-    if (m) { db.taken(m.id); chat(id, m.text, m.kind); }
+    if (m) { db.taken(m.id); chat(id, m.text, m.kind, m.files ?? []); }
   };
   /** El estado del acceso desde fuera, con los móviles que tienen LinkAIs abierto ahora. */
   const phones = async () => { const s = await remote.status(), on = new Set(clients.values()); return { ...s, devices: s.devices.map((d) => ({ ...d, online: on.has(d.id) })) }; };
@@ -239,18 +247,27 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'POST /api/projects/:id/messages': (id, b) => {
       const p = mustProject(id);
-      const message = text(b.text, 20_000, 'Mensaje');
+      const attached = files.pick(p.id, b.files);
+      const message = attached.length && !String(b.text ?? '').trim() ? 'Mira lo que te adjunto.' : text(b.text, 20_000, 'Mensaje');
       const kind = ['local', 'context'].includes(b.to) ? b.to : null;
       if (b.id !== undefined) {
         // Desde el móvil: puede llegar tarde, repetido o con otro mensaje a medias.
         if (typeof b.id !== 'string' || !/^[\w-]{8,64}$/.test(b.id)) throw new Error('Mensaje no válido.');
-        if (db.receive(b.id, p.id, message, kind)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
+        if (db.receive(b.id, p.id, message, kind, attached)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
         return {};
       }
       // Mientras persigue un objetivo, lo que escribas espera su turno.
-      if (orch.busy(p.id).kind === 'goal') { db.receive(randomUUID(), p.id, message, kind); emit({ type: 'changed', projectId: p.id }); return {}; }
+      if (orch.busy(p.id).kind === 'goal') { db.receive(randomUUID(), p.id, message, kind, attached); emit({ type: 'changed', projectId: p.id }); return {}; }
       if (orch.busy(p.id).chatting) throw new Error('Todavía estoy contestando al mensaje anterior.');
-      chat(p.id, message, kind);
+      chat(p.id, message, kind, attached);
+      return {};
+    },
+    /** Sube un archivo. Se manda después, con el mensaje que lo lleve. */
+    'POST /api/projects/:id/files': (id, req, q) => files.save(mustProject(id).id, q.get('name'), req),
+    'POST /api/projects/:id/files/remove': (id, b) => {
+      const p = mustProject(id);
+      // Lo que ya va en un mensaje se queda: las IAs pueden estar leyéndolo.
+      if (!orch.attached(p.id).some((f) => f.id === b.file)) files.remove(p.id, b.file);
       return {};
     },
     /** Aprobar e integrar solo, sin preguntar. Vale para lo que venga después. */
@@ -258,7 +275,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     /** Modo «no parar»: con `text` empieza; si no, `do` es stop, resume o clear. */
     'POST /api/projects/:id/goal': (id, b) => {
       const p = mustProject(id);
-      if (b.text !== undefined) orch.goal.start(p.id, text(b.text, 4000, 'Objetivo'));
+      if (b.text !== undefined) orch.goal.start(p.id, text(b.text, 4000, 'Objetivo'), files.pick(p.id, b.files));
       else if (['stop', 'resume', 'clear'].includes(b.do)) orch.goal[b.do](p.id);
       else throw new Error('Petición no válida.');
       return {};
@@ -338,13 +355,22 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       if (path.basename(file) === 'index.html') return reply(200, fs.readFileSync(file, 'utf8').replace('<html ', `<html data-v="${version()}" `), TYPES['.html']);
       return reply(200, fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
     }
+    const up = req.method === 'GET' && url.pathname.match(/^\/api\/projects\/(\d+)\/files\/([0-9a-f-]{36})$/);
+    if (up) {
+      const f = files.find(up[1], up[2]);
+      if (!f) return fail(404, 'Ese archivo ya no está.');
+      const photo = files.type(f.name);
+      res.writeHead(200, { 'content-type': photo ?? 'application/octet-stream', 'content-length': f.size, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox",
+        'content-disposition': `${photo ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}` });
+      return fs.createReadStream(f.path).on('error', () => res.destroy()).pipe(res);
+    }
     const change = req.method === 'GET' ? 0 : 1;
     working += change;
     try {
       const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
-      const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : key.endsWith('/:id/voice') ? await audioOf(req) : await bodyOf(req);
+      const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : key.endsWith('/:id/voice') ? await audioOf(req) : key.endsWith('/:id/files') ? rawOf(req) : await bodyOf(req);
       reply(200, JSON.stringify(await routes[key](m?.[2], body, url.searchParams)));
     } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };

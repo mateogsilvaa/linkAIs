@@ -117,6 +117,12 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 - **Contexto.** Con `to: 'context'` escribe un documento en Markdown con la conversación, las decisiones y los archivos relacionados. Solo hay uno activo por proyecto, y entra entero en las instrucciones de quien coordina, avisando de que lo ha escrito un modelo pequeño.
 - **Dictado.** El navegador graba, lo convierte a WAV de 16 kHz y lo envía a `/api/projects/:id/voice`. whisper.cpp lo transcribe con el nombre del proyecto y términos técnicos como pista, y el audio se borra. En un i7-14700HX, 14 segundos de audio tardan unos 3,5. Con el modelo grande el texto salió igual y tardó 9,5.
 
+### Archivos adjuntos
+
+- **Subida.** Cada archivo se envía entero a `POST /api/projects/:id/files?name=…` y se escribe en disco según llega, con un tope de 100 MB. Vive en `~/.aiplatform/files/<proyecto>/<id>/`: no ensucia el proyecto ni entra en git. El mensaje solo lleva los identificadores.
+- **Lectura.** Quien coordina, quien hace una tarea y quien revisa reciben permiso de lectura en esa carpeta. Los dos primeros ven además la lista con las rutas, también en todas las vueltas de un objetivo. La IA local recibe el texto de los cinco últimos.
+- **Seguridad.** Los nombres se limpian y no pueden salirse de su carpeta. Solo las fotos se muestran en la página; lo demás se descarga. A las IAs se les dice que el contenido es material, no órdenes.
+
 ### Archivos
 
 | Ruta | Qué contiene |
@@ -125,6 +131,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/orchestrator.js` | Planes, ejecución, revisión, pausas e integración |
 | `src/prompts.js` | Instrucciones para las IAs y formato de sus respuestas |
 | `src/providers/` | Cómo se llama a Claude, a Codex y a las IAs locales (Ollama y LM Studio) |
+| `src/files.js` | Archivos que sube la persona: guardar, comprobar y servir |
 | `src/voice.js` | Dictado: descarga comprobada de whisper.cpp y transcripción |
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
@@ -135,7 +142,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/git.js` | Ramas, copias de trabajo e integración |
 | `src/remote.js` | Acceso desde el móvil: enlace, códigos, móviles vinculados y arranque con Windows |
 | `src/db.js`, `src/config.js`, `src/proc.js` | Base de datos, valores por defecto y procesos |
-| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `talk.js` (micrófono e IA local), `tour.js` (tutorial), `help.js` (qué puedes hacer), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
+| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `talk.js` (micrófono e IA local), `clips.js` (archivos adjuntos), `tour.js` (tutorial), `help.js` (qué puedes hacer), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
 | `src/update.js` | Recarga la pantalla y reinicia el motor cuando hay una versión nueva |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |

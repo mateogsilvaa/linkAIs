@@ -21,7 +21,7 @@ export const helps = (t) => t.provider !== 'local' && (!!t.subagents || ['high',
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
-export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover, helper = null, onFree = () => {} }) {
+export function createOrchestrator({ db, files, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover, helper = null, onFree = () => {} }) {
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
   const blockedReason = async (id, project, maxAge) => (project?.settings.allow?.[id] === false ? `${NAMES[id]} no tiene permiso para ver este proyecto` : quota.blockedReason(id, project, maxAge));
   const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
@@ -205,17 +205,27 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const recent = [];
     for (const m of db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 20', project.id)) {
       if (m.author === 'plan' || (kind === 'context' && m.meta?.to === 'context') || m.meta?.context) continue;
-      const line = `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 2000)}`;
+      const line = `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${clip(m.text, 2000)}${withFiles(m)}`;
       if (recent.length && line.length > left) break;
       left -= line.length; recent.unshift(line.slice(0, room * 0.45));
     }
-    const files = await hintsFor(project, project.path, text, ctl.signal);
+    const near = await hintsFor(project, project.path, text, ctl.signal);
     stage('pensar');
     const history = recent.join('\n\n'), context = kind === 'context';
-    return call('local', { cwd: project.path, mode: 'read', cite: `${text}\n${files.slice(0, context ? 6 : 4).map((f) => f.file).join('\n')}`,
+    return call('local', { cwd: project.path, mode: 'read', attach: uploads(project.id).slice(0, 5), cite: `${text}\n${near.slice(0, context ? 6 : 4).map((f) => f.file).join('\n')}`,
       prompt: context ? P.contextPrompt({ project, history, topic: clip(text, 3000) }) : P.localAnswerPrompt({ project, history, asked: kind === 'local' }) },
     { project, role: context ? 'contexto' : 'contestar', signal: ctl.signal });
   }
+
+  /** Lo que ha subido la persona, lo último primero. Los objetivos duran más que la conversación reciente. */
+  function attached(projectId) {
+    const sent = db.all("SELECT meta FROM messages WHERE project_id=? AND author='user' AND meta LIKE '%\"files\"%' ORDER BY id DESC LIMIT 30", projectId).flatMap((m) => m.meta.files ?? []);
+    return [...new Map([...db.waiting(projectId).flatMap((m) => m.files ?? []), ...sent].map((f) => [f.id, f])).values()];
+  }
+  const uploads = (projectId) => attached(projectId).slice(0, 20).map((f) => files.find(projectId, f.id)).filter(Boolean);
+  /** Permiso para leerlos: están fuera de la carpeta del proyecto. */
+  const reading = (projectId, ...more) => [...more, ...(uploads(projectId).length ? [files.dir(projectId)] : [])].filter(Boolean);
+  const withFiles = (m) => (m.meta?.files?.length ? ` (adjunta: ${m.meta.files.map((f) => f.name).join(', ')})` : '');
 
   /** Lo que tiene que saber quien coordina: la conversación, los trabajos y dónde mirar. */
   async function brief(project, text, ctl, stage) {
@@ -223,13 +233,13 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 5', projectId);
     const ready = runs.find((r) => r.status === 'ready');
     const history = db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 16', projectId).reverse()
-      .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${m.meta?.context ? '(preparó un documento de contexto)' : clip(m.text, 3000)}`).join('\n\n');
+      .map((m) => `[${m.author === 'user' ? 'Persona' : NAMES[m.author] ?? 'Plataforma'}] ${m.meta?.context ? '(preparó un documento de contexto)' : clip(m.text, 3000)}${withFiles(m)}`).join('\n\n');
     const live = openRun(projectId), seen = live ?? ready;
     const copy = !!seen?.worktree && fs.existsSync(seen.worktree), cwd = copy ? seen.worktree : project.path;
     if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
     const hints = await hintsFor(project, cwd, text, ctl.signal);
     stage('pensar');
-    return { cwd, copy, hints, history, record: db.record(), context: contexts(projectId)[0]?.text,
+    return { cwd, copy, hints, history, files: uploads(projectId), record: db.record(), context: contexts(projectId)[0]?.text,
       runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') };
   }
   /** Si una sola IA lo programa todo teniendo la otra margen de sobra, dice cuál se queda sin construir. */
@@ -245,7 +255,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     if (!project.settings.secondOpinion || plan.tasks.length < 2 || !free(second)) return plan;
     stage('opinar');
     try {
-      const { json } = await call(second, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
+      const { json } = await call(second, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
       const better = json.changed ? normalizePlan(json.plan, project, squad) : plan;
       say(project.id, second, json.comment);
       return better;
@@ -282,7 +292,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const still = goal.rounds && at && at === goal.at ? (goal.still ?? 0) + 1 : 0;
       if (still >= 2) throw new Paused('Llevo dos vueltas sin cambiar nada, así que paro para no gastar cuota. Dime cómo quieres que siga.');
       const ctx = { project, role: 'objetivo', signal: ctl.signal };
-      const ask = async (id, claim) => (await call(id, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), test: b.copy, open: project.settings.open, schema: P.GOAL_SCHEMA, effort: 'medium', web: project.settings.web,
+      const ask = async (id, claim) => (await call(id, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), test: b.copy, open: project.settings.open, schema: P.GOAL_SCHEMA, effort: 'medium', web: project.settings.web,
         model: id === project.settings.coordinator ? project.settings.coordinatorModel : id === 'claude' ? 'sonnet' : undefined, prompt: P.goalPrompt({ project, team: squad, goal, claim, ...b }) }, ctx)).json;
       let who = lead, r = await ask(lead), checked = false;
       const second = other(lead);
@@ -356,7 +366,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   }
 
   /** `kind`: vacío para Claude y Codex, 'local' para hablar con la IA local o 'context' para que prepare un contexto. */
-  async function chat(projectId, text, kind = null) {
+  async function chat(projectId, text, kind = null, attachments = []) {
     const project = db.project(projectId);
     if (chatting.has(projectId)) throw new Error('Todavía estoy contestando al mensaje anterior.');
     const ctl = new AbortController();
@@ -364,7 +374,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const stage = (s) => { ctl.stage = s; changed(projectId); };
     ctl.stage = 'buscar'; ctl.kind = kind;
     chatting.set(projectId, ctl);
-    say(projectId, 'user', text, kind ? { meta: { to: kind } } : {});
+    say(projectId, 'user', text, kind || attachments.length ? { meta: { ...(kind ? { to: kind } : {}), ...(attachments.length ? { files: attachments } : {}) } } : {});
     try {
       const running = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
       if (kind !== 'context' && wantsStop(text) && (running || pushing(projectId))) {
@@ -394,7 +404,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const b = await brief(project, text, ctl, stage);
       const ctx = { project, role: 'coordinar', signal: ctl.signal };
       const { json } = await call(lead, {
-        cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
+        cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
         model: lead === project.settings.coordinator ? project.settings.coordinatorModel : undefined,
         prompt: P.coordinatorPrompt({ project, team: squad, auto: project.settings.auto || pushing(projectId), ...b }),
       }, ctx);
@@ -440,7 +450,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const diff = await G.git(run.worktree, 'diff', sha, 'HEAD');
     const { json } = await call(id, {
       cwd: run.worktree, mode: 'read', test: true, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
-      prompt: `${P.reviewPrompt({ task, sha })}\n${clip(diff, 120_000)}`,
+      readAlso: reading(project.id), prompt: `${P.reviewPrompt({ task, sha })}\n${clip(diff, 120_000)}`,
     }, { project, run, task, role: 'revisar', signal });
     // Sin la otra IA revisa la misma que lo hizo: se guarda para avisar antes de integrar.
     return { ...json, by: id, ...(id === task.provider ? { self: reason } : {}) };
@@ -478,9 +488,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
     const extra = await G.extras(project.path, run.worktree);
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: aide ? [...links, aide.def] : links, readAlso: extra ? project.path : undefined };
+    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: aide ? [...links, aide.def] : links, readAlso: reading(project.id, extra && project.path) };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, aide: !!aide, resumed: half && { sha, notes } }) });
+    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, files: uploads(project.id), left: extra, aide: !!aide, resumed: half && { sha, notes } }) });
     let r;
     try { r = await call(task.provider, ask(), ctx); } catch (e) {
       const alt = other(task.provider);
@@ -618,10 +628,10 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
 
   /** Modo «no parar»: vueltas hasta llegar al objetivo o al tope de cuota. */
   const goal = {
-    start(projectId, text) {
+    start(projectId, text, attachments = []) {
       if (pushing(projectId)) throw new Error('Ya hay un objetivo en marcha. Páralo antes de poner otro.');
       db.update('projects', projectId, { goal: { text, state: 'on', rounds: 0, fails: 0, still: 0, since: Date.now() } });
-      say(projectId, 'user', text, { meta: { goal: true } });
+      say(projectId, 'user', text, { meta: { goal: true, ...(attachments.length ? { files: attachments } : {}) } });
       soon(projectId);
     },
     stop(projectId) {
@@ -639,7 +649,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   };
 
   return {
-    chat, work, normalizePlan, approve, goal, pushing,
+    chat, work, normalizePlan, approve, goal, pushing, attached,
     doing: (runs) => Object.fromEntries(runs.flatMap((r) => r.tasks).filter((t) => doing.has(t.id)).map((t) => [t.id, doing.get(t.id)])),
     busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, kind: c?.kind ?? null, since: c?.since ?? null }; },
     async improve(projectId, text) {

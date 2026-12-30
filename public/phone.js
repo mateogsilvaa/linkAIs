@@ -12,7 +12,7 @@ const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m 
 let prompt = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; });
 
-export function createPhone({ S, api, toast, store, dialog, closeDialog, render, reload }) {
+export function createPhone({ S, api, toast, store, clips, dialog, closeDialog, render, reload }) {
   /* En el ordenador */
   let info = null, box = null, timer = null, working = null;
   const load = async () => { try { info = await api('GET', '/api/remote'); } catch { info = null; } draw(); render(); };
@@ -129,10 +129,11 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     try {
       for (let m; (m = box2()[0]);) {
         const drop = () => store.set('outbox', box2().filter((x) => x.id !== m.id));
-        try { await api('POST', `/api/projects/${m.projectId}/messages`, { id: m.id, text: m.text, to: m.to }, 10_000); drop(); sent++; } catch (e) {
+        try { await api('POST', `/api/projects/${m.projectId}/messages`, { id: m.id, text: m.text, to: m.to, files: m.files?.map((f) => f.id) }, 10_000); drop(); sent++; } catch (e) {
           if (e.away || e.status === 401) break;
           drop();
           const d = store.get('drafts', {}); d[m.projectId] = [d[m.projectId], m.text].filter(Boolean).join('\n\n'); store.set('drafts', d);
+          clips.back(m.projectId, m.files);
           toast(`No se ha podido enviar un mensaje y lo he dejado en su borrador. ${e.message}`, { bad: true });
         }
       }
@@ -141,8 +142,8 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     render();
     return sent;
   }
-  function queue(projectId, text, to) {
-    store.set('outbox', [...box2(), { id: crypto.randomUUID(), projectId, text, to, at: Date.now() }]);
+  function queue(projectId, text, to, files) {
+    store.set('outbox', [...box2(), { id: crypto.randomUUID(), projectId, text, to, files: files?.length ? files : undefined, at: Date.now() }]);
     render(true);
     return flush();
   }

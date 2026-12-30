@@ -3,6 +3,7 @@ import { num, SUN, MOON } from './icons.js';
 import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers, particles, lens, themeWipe, SOFT, reduced } from './motion.js';
 import { createPhone, AWAY } from './phone.js';
 import { createTalk } from './talk.js';
+import { createClips, sentFiles } from './clips.js';
 import { tour } from './tour.js';
 import { createHelp } from './help.js';
 
@@ -280,16 +281,19 @@ function autoDialog() {
 }
 function goalDialog(text = '') {
   if (!S.id) return newDialog();
+  if (clips.busy()) return toast('Espera a que terminen de subir los archivos.');
+  const n = clips.ready().length;
   if (S.data?.project.goal?.state === 'on') return toast('Ya hay un objetivo en marcha. Páralo antes de poner otro.', { bad: true });
   const lim = (id) => { const l = S.quota?.[id]?.limits; return l && `${NAMES[id]}, ${Math.min(l.short, l.week)} %`; }, caps = ['claude', 'codex'].map(lim).filter(Boolean).join(' y ');
   const area = h('textarea', { name: 'text', id: 'g-text', rows: 5, required: true, maxlength: 4000, value: text, placeholder: 'Por ejemplo: que la tienda acepte cupones, que funcione en el móvil y que pasen todas las pruebas.' });
   dialog('', formOf(async (f) => {
     if (f.has('auto') !== autoOn()) await setAuto(f.has('auto'));
-    await api('POST', `/api/projects/${S.id}/goal`, { text: f.get('text') });
+    await api('POST', `/api/projects/${S.id}/goal`, { text: f.get('text'), files: clips.ready().map((x) => x.id) });
+    clips.clear();
     if (text && $('msg').value.trim() === text) { $('msg').value = ''; draft(); }
     go({ tab: 'chat' }); await loadState(true);
   }, h('h2', {}, 'No parar hasta el objetivo'), h('p', {}, 'Planifican, trabajan, comprueban qué falta y vuelven a empezar, sin preguntarte. Paran al conseguirlo, al llegar a tu tope o si necesitan algo de ti.'),
-    field('Objetivo', 'Di cómo se sabrá que está conseguido.', area),
+    field('Objetivo', 'Di cómo se sabrá que está conseguido.', area), n > 0 && h('p', { class: 'mute' }, `Lleva ${n === 1 ? 'el archivo' : `los ${n} archivos`} que has adjuntado.`),
     sw('auto', autoOn(), 'Aprobar todo solo', 'Al conseguirlo, se integra en tu carpeta sin preguntarte. Si lo quitas, lo revisas tú antes.'),
     h('p', { class: 'mute' }, `Puede gastar mucha cuota${caps ? `: hasta tus topes (${caps})` : ''}. Se cambian en Consumo.`),
     h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('play'), h('span', {}, 'Empezar')), cancel())));
@@ -350,9 +354,9 @@ function renderChat(bottom) {
       if (m.author === 'plan') return null;
       if (m.meta?.context) return contextCard(m);
       const quiet = m.author === 'user' || m.author === 'system';
-      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text), m.meta?.to && h('small', { class: 'to' }, m.meta.to === 'local' ? 'A la IA local' : 'Contexto para Claude y Codex'), m.meta?.goal && h('small', { class: 'to' }, 'Objetivo: no parar hasta conseguirlo'));
+      return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), sentFiles(S.id, m.meta?.files, S.offline), md(m.text), m.meta?.to && h('small', { class: 'to' }, m.meta.to === 'local' ? 'A la IA local' : 'Contexto para Claude y Codex'), m.meta?.goal && h('small', { class: 'to' }, 'Objetivo: no parar hasta conseguirlo'));
     }
-    const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), md(m.text), h('small', {}, text));
+    const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), sentFiles(S.id, m.files, S.offline), md(m.text), h('small', {}, text));
     items.push(...(S.data.queued ?? []).map((m) => wait(m, 'En cola')), ...phone.pending(S.id).filter((m) => !S.data.queued?.some((q) => q.id === m.id)).map((m) => wait(m, S.offline ? 'Guardado en el móvil' : 'Enviando')));
     if (!items.length && !S.data.chatting) {
       const idea = (label, ic, text) => h('button', { class: 'btn quiet', onclick: () => { const el = $('msg'); el.value = text; el.focus(); draft(); } }, icon(ic), h('span', {}, label));
@@ -377,12 +381,14 @@ function restAt(box, inner) {
 function buildDock() {
   $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'job', class: 'glass', hidden: true }), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
     h('button', { type: 'button', id: 'improve', class: 'round', 'aria-haspopup': 'menu', onclick: () => { if (talk.state() === 'on') return talk.cancel(); if (S.before) return improve(); S.menu = !S.menu; if (S.menu) loadLocal(); renderDock(); if (S.menu) $('plus').querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); } }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
+    clips.row, clips.picker, h('button', { type: 'button', id: 'clip', class: 'round', title: 'Adjuntar archivos', 'aria-label': 'Adjuntar archivos', onclick: () => clips.open() }, icon('clip')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
     h('textarea', { id: 'msg', rows: 1, maxlength: 20000, oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
     h('span', { id: 'count', 'aria-live': 'polite' }),
     h('button', { type: 'button', id: 'mic', class: 'round', onclick: () => { S.menu = false; talk.mic(); } }, icon('mic')),
     h('button', { id: 'send', class: 'round solid' }, icon('send'))),
   h('p', { id: 'hold-help', class: 'sr' }, 'Mantén pulsado para confirmar.'));
+  clips.listen($('msg'));
 }
 function draft() { if (S.id) { const d = store.get('drafts', {}); d[S.id] = $('msg').value; store.set('drafts', d); } warm(); renderDock(); }
 /** Carga la IA local mientras escribes, para que «Mejorar» no tenga que esperar. */
@@ -395,11 +401,12 @@ function warm() {
 function renderDock() {
   const n = $('msg').value.trim().length, busy = !!S.data?.chatting && S.data.kind !== 'goal' && !S.offline;
   $('dock').hidden = !S.id;
+  clips.draw();
   $('away').hidden = !S.offline;
   const fast = S.local?.roles.find((r) => r.id === 'fast')?.ready, narrow = innerWidth < 480;
   const voice = talk.state(), hearing = voice === 'on';
   $('composer').classList.toggle('to-local', !!S.to); $('composer').classList.toggle('hearing', hearing);
-  $('msg').placeholder = hearing ? 'Te escucho…' : voice === 'writing' ? 'Pasándolo a texto…' : S.to === 'local' ? 'Pregunta a la IA local' : S.to === 'context' ? (narrow ? 'Contexto, ¿sobre qué?' : '¿Sobre qué preparo el contexto?') : autoOn() ? (narrow ? 'Pide algo: se hace solo' : 'Pide un trabajo: se aprueba e integra solo') : narrow ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo';
+  $('msg').placeholder = hearing ? 'Te escucho…' : voice === 'writing' ? 'Pasándolo a texto…' : S.to === 'local' ? 'Pregunta a la IA local' : S.to === 'context' ? (narrow ? '¿Sobre qué?' : '¿Sobre qué preparo el contexto?') : autoOn() ? (narrow ? 'Pide: se hace solo' : 'Pide un trabajo: se aprueba e integra solo') : narrow ? 'Pide o pregunta' : 'Pide un trabajo o pregunta algo';
   const k = $('mic');
   k.className = `round ${hearing ? 'on' : ''} ${voice === 'writing' ? 'spin' : ''}`; k.disabled = voice === 'writing' || voice === 'asking';
   k.firstChild.setAttribute('name', hearing ? 'check' : voice === 'writing' ? 'refresh' : 'mic');
@@ -409,7 +416,7 @@ function renderDock() {
   const s = $('send');
   s.firstChild.setAttribute('name', busy ? 'stop' : 'send');
   s.setAttribute('aria-label', busy ? 'Cancelar respuesta' : 'Enviar');
-  s.classList.toggle('ready', busy || n > 0);
+  s.classList.toggle('ready', busy || n > 0 || clips.count() > 0);
   const b = $('improve');
   b.disabled = S.improving; b.classList.toggle('spin', S.improving); b.classList.toggle('undo', !!S.before || hearing);
   const label = hearing ? 'Descartar la grabación' : S.before ? 'Volver a mi texto' : 'Quién contesta y más opciones';
@@ -422,7 +429,8 @@ function plusMenu(fast, n) {
   const pick = (f) => () => { S.menu = false; f(); renderDock(); }, to = (v) => pick(() => { S.to = v; $('msg').focus(); });
   const item = (key, ic, label, hint, onclick, { on, off } = {}) => h('button', { type: 'button', role: on === undefined ? 'menuitem' : 'menuitemradio', key, disabled: !!off, 'aria-checked': on === undefined ? null : String(on), onclick }, h('span', { class: `lamp ${key === 'all' ? '' : 'local on'}` }, icon(ic)), h('span', {}, h('b', {}, label), h('small', {}, hint)), on && icon('check'));
   const ready = S.local?.roles.find((r) => r.id === 'deep')?.ready;
-  return [item('all', 'chat', 'Claude y Codex', 'Planifican, programan y revisan', to(null), { on: !S.to }),
+  return [item('files', 'clip', 'Adjuntar archivos', 'Fotos, documentos, ZIP… hasta 100 MB cada uno', pick(clips.open)),
+    item('all', 'chat', 'Claude y Codex', 'Planifican, programan y revisan', to(null), { on: !S.to }),
     ready ? item('local', 'local', 'IA local', 'Contesta en tu ordenador, gratis', to('local'), { on: S.to === 'local' }) : null,
     ready ? item('context', 'jobs', 'Preparar contexto', 'Un resumen para Claude y Codex', to('context'), { on: S.to === 'context' }) : null,
     fast ? item('improve', 'spark', 'Mejorar mi texto', n < 8 ? 'Escribe antes tu petición' : 'La IA local ordena lo que has escrito', pick(improve), { off: n < 8 }) : null,
@@ -456,14 +464,17 @@ const shake = (el) => { el.animate({ translate: ['0', '-9px', '8px', '-5px', '3p
 async function send() {
   if (S.data?.chatting && S.data.kind !== 'goal' && !S.offline) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
   const el = $('msg');
-  if (!el.value.trim()) { shake($('composer')); return el.focus(); }
+  if (clips.busy()) { shake($('composer')); return toast('Espera a que terminen de subir los archivos.'); }
+  if (clips.failed()) { shake($('composer')); return toast('Hay un archivo sin subir. Reinténtalo o quítalo.', { bad: true }); }
+  const files = clips.ready();
+  if (!el.value.trim() && !files.length) { shake($('composer')); return el.focus(); }
   delete activity.chat;
   S.menu = false;
   // Preparar un contexto es una petición suelta; hablar con la IA local sigue hasta que cambies.
-  const to = S.to ?? undefined, sent = () => { el.value = ''; S.before = null; if (S.to === 'context') S.to = null; draft(); };
-  if (AWAY) { const text = el.value; sent(); await phone.queue(S.id, text, to); return; }
+  const to = S.to ?? undefined, sent = () => { el.value = ''; clips.clear(); S.before = null; if (S.to === 'context') S.to = null; draft(); };
+  if (AWAY) { const text = el.value.trim() || 'Mira lo que te adjunto.'; sent(); await phone.queue(S.id, text, to, files); return; }
   try {
-    await api('POST', `/api/projects/${S.id}/messages`, { text: el.value, to });
+    await api('POST', `/api/projects/${S.id}/messages`, { text: el.value, to, files: files.map((f) => f.id) });
     const r = $('send').getBoundingClientRect(); particles(r.left + r.width / 2, r.top + r.height / 2, S.to ? [COLORS.local] : [COLORS.claude, COLORS.codex], 16);
     sent();
     await loadState(true);
@@ -907,8 +918,9 @@ function keep(id, d) {
   store.set('last:ids', ids);
   store.set(`last:${id}`, { ...d, messages: d.messages.slice(-40), runs: d.runs.slice(0, 6), queued: [] });
 }
+const clips = createClips({ S, api, toast, store, render: () => renderDock() });
 const talk = createTalk({ S, api, toast, dialog, closeDialog, insert: insertText, render: () => render(), loadLocal: () => loadLocal() });
-const phone = createPhone({ S, api, toast, store, dialog, closeDialog, render, reload: () => loadState(true) });
+const phone = createPhone({ S, api, toast, store, clips, dialog, closeDialog, render, reload: () => loadState(true) });
 function showTour() {
   tour({ dialog, closeDialog, last: 'Cómo se hace', onEnd: () => setTimeout(() => help.show(), reduced() ? 0 : 200) });
 }
