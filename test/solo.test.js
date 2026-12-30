@@ -52,6 +52,24 @@ test('no parar: da vueltas, lo confirma la otra IA y no toca tu carpeta', async 
   assert.equal(txt(x), 0);
 });
 
+test('sin pulsar nada, el aviso de «Copiando…» termina', async (t) => {
+  const x = await setup(t);
+  const stop = new AbortController(); t.after(() => stop.abort());
+  const steps = [];
+  const events = await fetch(x.base + '/api/events', { signal: stop.signal });
+  void (async () => {
+    let text = '';
+    for await (const c of events.body.pipeThrough(new TextDecoderStream())) {
+      text += c; const parts = text.split('\n\n'); text = parts.pop();
+      for (const p of parts) { const e = p.startsWith('data: ') && JSON.parse(p.slice(6)); if (e?.type === 'prepare' && e.runId) steps.push(e.phase); }
+    }
+  })().catch(() => {});
+  await x.api('POST', `/api/projects/${x.id}/auto`, { on: true });
+  await x.plan(); await x.reach('merged');
+  await until(() => steps.at(-1) === 'end', 'fin del aviso');
+  assert.ok(steps.length > 1);
+});
+
 test('no parar y aprobar solo juntos: al llegar al objetivo se integra', async (t) => {
   const x = await setup(t, { goal: (calls) => (calls.some((c) => c.mode === 'write') ? { state: 'conseguido' } : { tasks: [T()] }) });
   await x.api('POST', `/api/projects/${x.id}/auto`, { on: true });

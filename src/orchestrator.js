@@ -587,11 +587,13 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       } else {
         const branch = `aip/${run.id}-${run.created_at.toString(36)}`;
         const worktree = path.join(home, 'worktrees', `${project.id}-${run.id}`);
-        const { base, sha } = await G.addWorktree(project.path, worktree, branch, (e) => emit({ type: 'prepare', projectId: project.id, runId: run.id, ...e }));
+        const step = (e) => emit({ type: 'prepare', projectId: project.id, runId: run.id, ...e });
+        const { base, sha } = await G.addWorktree(project.path, worktree, branch, step).catch((e) => { step({ phase: 'end' }); throw e; });
         if ((await G.extras(project.path, worktree))?.noRoom) say(project.id, 'system', 'Queda poco espacio en el disco, así que este trabajo no lleva copia de los archivos pesados. Las IAs pueden leerlos en tu carpeta, pero no cambiarlos.');
         setRun(run, { branch, base, base_sha: sha, worktree });
       }
       void work(run);
+      emit({ type: 'prepare', projectId: project.id, runId: run.id, phase: 'end' });
     });
   }
 

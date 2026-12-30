@@ -224,7 +224,8 @@ function runBody(r) {
     r.status === 'ready' && r.trouble && h('div', { class: 'self-note', key: 'tr', role: 'alert' }, icon('bang'), h('span', {}, h('b', {}, 'No se ha podido integrar. '), r.error, r.trouble === 'permisos' && (AWAY ? ' Se arregla desde tu ordenador.' : ' Al arreglarlo, Windows te pedirá permiso de administrador.'))),
     r.error && r.status === 'paused' && !r.tasks.some((t) => t.error === r.error) && h('p', { class: 'bad note', key: 'err' }, r.error),
     selfNote(r),
-    S.prep?.runId === r.id ? h('footer', { key: 'fp' }, prepView(S.prep, S.prep.since)) : actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
+    // Solo antes de empezar: después, este sitio es de los botones.
+    r.status === 'proposed' && S.prep?.runId === r.id ? h('footer', { key: 'fp' }, prepView(S.prep, S.prep.since)) : actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
   ];
 }
 function progress(r) {
@@ -970,7 +971,12 @@ function onEvent(ev) {
   if (e.type === 'phones') { if (!AWAY) phone.load(); return; }
   if (e.type === 'phone') { toast('Móvil vinculado.'); return phone.load(); }
   if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);
-  if (e.type === 'prepare') { if (e.projectId === S.id) { S.prep = { since: S.prep?.runId === e.runId ? S.prep.since : Date.now(), ...e }; renderChat(); } return; }
+  if (e.type === 'prepare') {
+    if (e.projectId !== S.id) return;
+    if (e.phase === 'end') return void loadState().catch(() => {}).finally(() => { S.prep = null; renderChat(); });
+    S.prep = { since: S.prep?.runId === e.runId ? S.prep.since : Date.now(), ...e };
+    return renderChat();
+  }
   if (e.type === 'activity') {
     if (e.projectId !== S.id) return;
     const k = e.taskId ?? 'chat';
