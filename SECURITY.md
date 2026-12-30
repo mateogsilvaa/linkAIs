@@ -8,7 +8,10 @@ Only the latest version of `main` gets fixes.
 
 ## Known limits
 
-- Claude has no sandbox on Windows. It has a list of allowed commands, but `npm run`, `npm install` and tests execute project code.
+- Claude has no sandbox on Windows. By default, tasks and reviews use Claude Code's `auto` permission mode: it runs programs without asking and blocks what it considers risky, but it can be wrong, and nothing confines it to the working copy. Turn off **Claude puede ejecutar programas** in a project to go back to a short list of allowed commands. Even then, `npm run`, `npm install` and tests execute project code.
+- Planning is read-only: Claude Code only allows git commands that read, and Codex runs in its read-only sandbox.
+- **Arreglar permisos** asks for administrator rights through the Windows prompt. It resets the owner and permissions of the project files that Windows will not let you read, and nothing else.
+- **Añadir conector** saves the connector in your own Claude Code settings, keys included. It only works from the PC, not from a phone.
 - MCP servers you enable can change data outside the project.
 - Anyone who can use your Windows account can use the panel.
 - Phone access is off by default. When you turn it on, Tailscale publishes the panel over HTTPS inside your private network only, and each phone has to be linked with a single-use code. A linked phone can ask for jobs, approve them and merge them, so unlink a lost one from **Ajustes → Móvil**.

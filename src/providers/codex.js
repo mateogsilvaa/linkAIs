@@ -50,7 +50,7 @@ export const codex = {
     return models;
   },
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, fast = true, connections = [], account, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, fast = true, connections = [], look, account, onEvent = () => {}, signal }) {
     // Sin la configuración personal: no arrastra tus MCP ni gasta su contexto.
     const args = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-c', 'approval_policy="never"',
       '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-C', cwd, subagents ? '--subagents' : '--no-subagents'];
@@ -75,7 +75,7 @@ export const codex = {
     const usage = { model, fresh: 0, cached: 0, output: 0 };
     try {
       const { code, stderr } = await runJsonl('codex', [...args, '-'], {
-        cwd, input: prompt, signal, env: { ...mcp.env, ...envOf(account) },
+        cwd, input: prompt, signal, env: { ...look, ...mcp.env, ...envOf(account) },
         onJson(m, child) {
           const it = m.item;
           if (m.type === 'turn.started') onEvent({ kind: 'tool', text: 'Pensando…' });

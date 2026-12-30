@@ -16,10 +16,12 @@ function bin() {
   if (!found) throw new Error('No encuentro Claude Code. Instálalo, inicia sesión y vuelve a abrir LinkAIs.');
   return found;
 }
+export const claudeBin = bin;
 const envOf = (account) => (account?.home ? { CLAUDE_CONFIG_DIR: account.home } : {});
 const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
 
-// Claude no tiene sandbox en Windows: fuera de esta lista solo pasan los comandos que Claude Code considera de solo lectura.
+// Claude no tiene sandbox en Windows. Con `open` usa el modo automático de Claude Code, que decide qué es seguro;
+// sin él, fuera de esta lista solo pasan los comandos que Claude Code considera de solo lectura.
 const COMMANDS = ['npm test *', 'npm test', 'npm run *', 'npm ci', 'npm install *', 'npm install', 'node --test *', 'python -m pytest *', 'pytest *',
   'git status *', 'git diff *', 'git log *', 'git show *'];
 
@@ -28,16 +30,19 @@ export const claude = {
   models: async () => CLAUDE_MODELS,
   login: (account) => ({ cmd: bin(), args: ['auth', 'login'], env: envOf(account) }),
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, account, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, open, test, look, account, onEvent = () => {}, signal }) {
     const tools = ['Read', 'Glob', 'Grep'];
-    if (mode === 'write') tools.push('Edit', 'Write', 'Bash');
+    const auto = open && (mode === 'write' || test);
+    if (mode === 'write') tools.push('Edit', 'Write');
+    if (mode === 'write' || test || look) tools.push('Bash');
     if (subagents) tools.push('Agent');
     if (web) tools.push('WebSearch', 'WebFetch');
-    const allowed = [...(mode === 'write' ? COMMANDS.map((c) => `Bash(${c})`) : []), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`),
+    // Para mirar el historial no hace falta permiso: Claude Code ya deja leer con git y corta lo que escribe.
+    const allowed = [...(mode === 'write' || auto ? COMMANDS : []).map((c) => `Bash(${c})`), ...(web ? ['WebSearch', 'WebFetch'] : []), ...connections.map((c) => `mcp__${c.name}`),
       // Solo lectura en la carpeta original, para lo que no cabe en la copia.
       ...(readAlso ? [`Read(/${readAlso.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')}/**)`] : [])];
     const args = ['-p', '--output-format', 'stream-json', '--verbose', ...ISOLATED, '--no-session-persistence',
-      '--tools', tools.join(','), '--permission-mode', mode === 'write' ? 'acceptEdits' : 'dontAsk'];
+      '--tools', tools.join(','), '--permission-mode', auto ? 'auto' : mode === 'write' ? 'acceptEdits' : 'dontAsk'];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
@@ -48,7 +53,7 @@ export const claude = {
     let result;
     const helpers = new Set();
     const { code, stderr } = await runJsonl(bin(), args, {
-      cwd, input: prompt, signal, env: envOf(account),
+      cwd, input: prompt, signal, env: { ...look, ...envOf(account) },
       onJson(m) {
         if (m.type === 'assistant') {
           for (const b of m.message?.content ?? []) {

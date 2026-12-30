@@ -27,6 +27,8 @@ export const DEFAULT_PROJECT_SETTINGS = {
   web: false,
   // Usa el modo rápido de Codex si la persona lo tiene puesto en su configuración.
   fast: true,
+  // Claude puede ejecutar lo que necesite, con su propio control de riesgos. Si se quita, solo una lista corta.
+  open: true,
   notes: '',
 };
 

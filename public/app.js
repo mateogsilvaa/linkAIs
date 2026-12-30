@@ -4,6 +4,7 @@ import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers,
 import { createPhone, AWAY } from './phone.js';
 import { createTalk } from './talk.js';
 import { tour } from './tour.js';
+import { createHelp } from './help.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get: (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin sitio */ } } };
@@ -145,6 +146,7 @@ function renderRail() {
     h('div', { class: 'btns narrow-only', key: 'find' }, h('button', { class: 'btn quiet', onclick: palette }, icon('search'), h('span', {}, 'Buscar y ejecutar')), sun()),
     h('div', { class: 'scroll', key: 'list' }, h('ul', { class: 'inner' }, rows ?? [0, 1, 2].map((i) => h('li', { key: `s${i}`, class: 'proj ghost' }, sk('36px', '36px', '50%'), h('span', { class: 'who' }, sk(`${70 - i * 12}%`, '14px'), sk('45%', '11px')))))),
     h('button', { class: 'btn add', key: 'add', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto')),
+    h('button', { class: 'locals', key: 'help', onclick: () => { drawer(false); help.show(); } }, h('span', { class: 'lamp' }, icon('help')), h('span', { class: 'who' }, h('b', {}, 'Qué puedes hacer'), h('small', {}, 'Todo, con dibujos y pasos'))),
     h('button', { class: 'locals', key: 'locals', onclick: () => { drawer(false); talk.openLocal(); } },
       h('span', { class: `lamp local ${S.local?.running && ready ? 'on' : ''}` }, icon('local')),
       h('span', { class: 'who' }, h('b', {}, 'IA local'), h('small', {}, !S.local ? 'Comprobando…' : !S.local.running ? 'Conectar LM Studio u Ollama' : ready ? `${ready} ${ready === 1 ? 'modelo listo' : 'modelos listos'}, sin gastar cuota` : 'Faltan los modelos'))),
@@ -208,15 +210,18 @@ function runBody(r) {
   const b = (l, ic, f, cls) => btn(l, ic, f, { cls, key: `${l}${r.id}` });
   const base = r.status === 'proposed' && S.data.runs.find((x) => x.status === 'running') || S.data.runs.find((x) => x.status === 'paused');
   const go = (body) => async () => { burst(34); try { await api('POST', `/api/runs/${r.id}/approve`, body); await loadState(); } finally { S.prep = null; renderChat(); } };
+  // Si no se pudo integrar, el propio trabajo dice por qué y lleva el botón que lo arregla.
+  const fix = r.status === 'ready' && ({ choque: () => b('Que lo junten las IAs', 'swap', () => post('solve')), permisos: () => (AWAY ? null : b('Arreglar permisos', 'check', unlockFiles)) })[r.trouble]?.();
   const actions = {
     proposed: () => [b(!base ? 'Aprobar y empezar' : base.status === 'running' ? 'Añadir al trabajo' : 'Añadir y reanudar', 'play', go({})), base?.status === 'paused' && b('Empezar aparte', 'plus', go({ apart: true }), 'quiet'), b('Rechazar', 'close', () => post('reject'), 'quiet')].filter(Boolean),
     running: () => [b('Parar y guardar', 'pause', () => post('pause'), 'quiet')],
     paused: () => [b('Reanudar', 'play', () => post('resume')), b('Ver cambios', 'open', () => diffDialog(r), 'quiet'), drop()],
-    ready: () => [b('Ver cambios', 'open', () => diffDialog(r)), holdBtn('Integrar', 'merge', async (x, y) => { await post('merge'); particles(x, y, [COLORS.claude, COLORS.codex, COLORS.ok], 90); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), drop()],
+    ready: () => [fix, b('Ver cambios', 'open', () => diffDialog(r), fix ? 'quiet' : ''), r.trouble !== 'choque' && holdBtn('Integrar', 'merge', async (x, y) => { await post('merge'); particles(x, y, [COLORS.claude, COLORS.codex, COLORS.ok], 90); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), drop()].filter(Boolean),
   }[r.status]?.() ?? [];
   const both = new Set(r.tasks.map((t) => t.provider)).size > 1 || r.status === 'proposed';
   return [
     h('ol', { class: `lanes ${both ? '' : 'solo'}`, key: 'lanes' }, r.tasks.map((t) => taskCard(r, t))),
+    r.status === 'ready' && r.trouble && h('div', { class: 'self-note', key: 'tr', role: 'alert' }, icon('bang'), h('span', {}, h('b', {}, 'No se ha podido integrar. '), r.error, r.trouble === 'permisos' && (AWAY ? ' Se arregla desde tu ordenador.' : ' Al arreglarlo, Windows te pedirá permiso de administrador.'))),
     r.error && r.status === 'paused' && !r.tasks.some((t) => t.error === r.error) && h('p', { class: 'bad note', key: 'err' }, r.error),
     selfNote(r),
     S.prep?.runId === r.id ? h('footer', { key: 'fp' }, prepView(S.prep, S.prep.since)) : actions.length > 0 && h('footer', { class: 'btns', key: 'f' }, actions),
@@ -236,14 +241,39 @@ function prepView(e, since) {
     h('div', { class: `loading ${v == null ? 'scan' : ''}`, role: 'progressbar', 'aria-label': PREP[e.phase], 'aria-valuenow': v }, h('i', { style: { '--v': v ?? 0 } })),
     h('small', {}, h('span', {}, v == null ? '' : `${num(e.done)} de ${num(e.total)} archivos. `), 'Lleva ', h('time-run', { since })));
 }
-/** El plan nuevo va dentro del trabajo abierto: así solo hay un frente. */
-function runCard(r, plan) {
+/** Recupera los archivos que Windows no deja leer. */
+async function unlockFiles() {
+  const { count, files } = await api('POST', `/api/projects/${S.id}/locked`, { fix: true });
+  await loadState();
+  toast(count ? `${count === 1 ? 'Queda 1' : `Quedan ${count}`} sin arreglar, por ejemplo «${files[0]}». Vuelve a intentarlo.` : 'Permisos arreglados. Ya puedes integrar.', { bad: count > 0 });
+}
+async function checkFiles() {
+  toast('Mirando tus archivos…');
+  const { count, files } = await api('POST', `/api/projects/${S.id}/locked`);
+  toast(count ? `Windows no te deja leer ${count === 1 ? `«${files[0]}»` : `${count} archivos o carpetas, como «${files[0]}»`}.` : 'Todo bien: LinkAIs puede leer todos tus archivos.', count ? { bad: true, action: 'Arreglar', run: attempt(unlockFiles) } : {});
+}
+/** El trabajo abierto se queda en su sitio de la conversación; esta barra lo deja siempre a mano. */
+const openJob = () => { const f = (...s) => S.data?.runs.find((r) => s.includes(r.status)); return f('proposed') ?? f('running') ?? f('paused', 'ready') ?? null; };
+const cardOf = (r) => $('login').querySelector(`.run[data-key="r${r.id}"]`);
+function renderJob() {
+  const r = S.tab === 'chat' && openJob(), card = r && cardOf(r);
+  $('v-chat').classList.toggle('has-job', !!r);
+  let seen = true;
+  if (card) { const a = card.getBoundingClientRect(), b = $('log').getBoundingClientRect(), end = $('composer').getBoundingClientRect().top; seen = Math.min(a.bottom, end) - Math.max(a.top, b.top, AWAY || innerWidth <= 900 ? $('nav').getBoundingClientRect().bottom : 0) > 90; }
+  $('job').hidden = !r || seen;
+  if (!r) return;
+  const n = r.tasks.filter((t) => t.status === 'done').length;
+  morphKids($('job'), [h('button', { type: 'button', key: 'b', onclick: () => cardOf(r)?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }) },
+    h('span', { class: 'lamp', key: 'l' }, r.status === 'running' ? ring(n / (r.tasks.length || 1) * 100, null, 'codex') : icon({ proposed: 'bang', paused: 'pause', ready: 'check' }[r.status])),
+    h('span', { class: 'who', key: 'w' }, h('b', {}, r.title), h('small', {}, r.trouble && r.status === 'ready' ? 'No se ha podido integrar' : r.status === 'running' ? `Trabajando, ${n} de ${r.tasks.length} tareas` : RUN[r.status])),
+    h('span', { class: 'go', key: 'g' }, r.status === 'proposed' ? 'Ver plan' : 'Ver trabajo'))]);
+}
+function runCard(r) {
   const n = r.tasks.filter((t) => t.status === 'done').length;
   return h('article', { class: 'run', key: `r${r.id}`, 'data-flip': true },
     h('header', { key: 'h' }, h('div', {}, h('h2', {}, r.title), h('span', { class: `chip ${r.status}` }, RUN[r.status])), md(r.summary),
       !['proposed', 'discarded'].includes(r.status) && h('div', { class: 'meter', key: 'm' }, progress(r), h('span', {}, roll(n), ` de ${r.tasks.length}`))),
-    runBody(r),
-    plan && h('section', { class: 'joins', key: `j${plan.id}` }, h('div', {}, h('h3', {}, plan.title), h('span', { class: 'chip proposed' }, RUN.proposed)), md(plan.summary), runBody(plan)));
+    runBody(r));
 }
 
 /* Conversación */
@@ -268,12 +298,12 @@ function renderChat(bottom) {
   else if (!S.data) items = [h('div', { class: 'ghosts', key: 'gh', 'aria-label': 'Cargando' }, h('div', { class: 'r' }, sk('46%', '52px', '22px')), sk('22%', '14px'), sk('88%', '14px'), sk('71%', '14px'), sk('100%', '220px', '26px'))];
   else {
     const byId = Object.fromEntries(S.data.runs.map((r) => [r.id, r]));
-    // El trabajo abierto va siempre al final, detrás del último mensaje; los cerrados, donde acabaron.
-    const plan = S.data.runs.find((r) => r.status === 'proposed');
-    const live = S.data.runs.find((r) => r.status === 'running') ?? S.data.runs.find((r) => ['paused', 'ready'].includes(r.status)) ?? plan;
+    // Todo en el orden en que pasó: cada trabajo va tras lo último que se dijo de él, y lo que escribas, siempre abajo.
     const place = {};
-    for (const m of S.data.messages) if (byId[m.run_id] && byId[m.run_id] !== live && byId[m.run_id] !== plan) place[m.run_id] = m.id;
+    for (const m of S.data.messages) if (byId[m.run_id]) place[m.run_id] = m.id;
+    const lost = S.data.runs.filter((r) => !place[r.id] && ['proposed', 'running', 'paused', 'ready'].includes(r.status)).reverse().map(runCard);
     items = S.data.messages.flatMap((m) => [message(m), place[m.run_id] === m.id && runCard(byId[m.run_id])]).filter(Boolean);
+    items.unshift(...lost);
     function message(m) {
       if (m.author === 'plan') return null;
       if (m.meta?.context) return contextCard(m);
@@ -285,7 +315,7 @@ function renderChat(bottom) {
     if (!items.length && !S.data.chatting) {
       const idea = (label, ic, text) => h('button', { class: 'btn quiet', onclick: () => { const el = $('msg'); el.value = text; el.focus(); draft(); } }, icon(ic), h('span', {}, label));
       items = [empty('¿Qué quieres construir?', 'Cuéntalo con tus palabras. Si falta algo importante, te preguntarán antes de proponer un plan.',
-        idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir ')), phone.offer()].filter(Boolean);
+        idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir '), h('button', { class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Ver qué puedes hacer'))), phone.offer()].filter(Boolean);
     }
     if (S.data.chatting && !S.offline) {
       const STAGES = STEPS[S.data.kind ?? 'all'], at = Math.max(0, STAGES.findIndex(([s]) => s === S.data.stage));
@@ -293,9 +323,9 @@ function renderChat(bottom) {
         h('ol', {}, STAGES.map(([s, label], i) => h('li', { key: s, class: i < at ? 'done' : i === at ? 'now' : '' }, h('i'), label))),
         h('div', { class: 'act' }, h('span', { 'data-act': 'chat' }, activity.chat ?? 'Leyendo el proyecto…'), S.data.since && h('time-run', { since: S.data.since }))));
     }
-    if (live) items.push(runCard(live, plan !== live && plan));
   }
   flip(box, () => { morphKids(inner, items); if (!S.data?.messages.length) box.scrollTop = 0; else if (stick) { box.scrollTop = restAt(box, inner); S.rest = box.scrollTop; } });
+  renderJob();
 }
 /** El final, sin que un trabajo largo esconda el último mensaje. */
 function restAt(box, inner) {
@@ -303,7 +333,7 @@ function restAt(box, inner) {
   return m ? Math.min(end, m.offsetTop - parseFloat(getComputedStyle(inner).paddingTop)) : end;
 }
 function buildDock() {
-  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
+  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'job', class: 'glass', hidden: true }), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
     h('button', { type: 'button', id: 'improve', class: 'round', 'aria-haspopup': 'menu', onclick: () => { if (talk.state() === 'on') return talk.cancel(); if (S.before) return improve(); S.menu = !S.menu; if (S.menu) loadLocal(); renderDock(); if (S.menu) $('plus').querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); } }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
     h('textarea', { id: 'msg', rows: 1, maxlength: 20000, oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
@@ -553,7 +583,7 @@ function renderSettings() {
       h('form', { class: 'addmem', key: 'add', onsubmit: attempt(async (e) => { e.preventDefault(); const el = $('mem-in'); await api('POST', `/api/projects/${p.id}/memory`, { text: el.value }); el.value = ''; await loadState(); }) }, h('input', { id: 'mem-in', maxlength: 300, required: true, 'aria-label': 'Nueva decisión', placeholder: 'Por ejemplo: usamos SQLite', autocomplete: 'off' }), h('button', { class: 'btn quiet' }, icon('plus'), h('span', {}, 'Apuntar')))),
     h('section', { class: 'panel', key: 'app' }, h('h2', {}, 'La plataforma'),
       h('div', { class: 'field' }, h('span', {}, 'Tema'), segmented('Tema', [['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Sistema']], theme, (v) => setTheme(v, last.x || undefined, last.y || undefined))),
-      !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial'))),
+      !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial')), h('button', { type: 'button', class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Qué puedes hacer'))),
       !AWAY && sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en Windows', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
         const el = e.target;
         if (el.checked && await Notification.requestPermission() !== 'granted') { el.checked = false; toast('El navegador no permite los avisos de esta página.', { bad: true }); }
@@ -565,6 +595,23 @@ function renderSettings() {
       h('div', { class: 'btns', style: { 'margin-top': '16px' } }, AWAY ? h('button', { type: 'button', class: 'btn quiet', onclick: phone.install }, icon('plus'), h('span', {}, 'Cómo instalarla')) : h('button', { type: 'button', class: 'btn quiet', onclick: phone.open }, icon('phone'), h('span', {}, 'Conectar el móvil')))),
     h('section', { class: 'panel', key: 'out' }, h('h2', {}, 'Quitar de la lista'), h('p', { class: 'mute' }, 'Los archivos y el historial se conservan. Si vuelves a añadir la carpeta, todo sigue ahí.'), btn('Quitar proyecto', 'trash', () => archive(S.projects.find((x) => x.id === S.id)), { cls: 'quiet danger' })),
   ]);
+}
+/** Pega lo que te dé la web del servicio: LinkAIs lo entiende y lo guarda en Claude Code. */
+function newConnector() {
+  dialog('', formOf(async (f) => {
+    const { name } = await api('POST', '/api/connections', { name: f.get('name'), paste: f.get('paste') });
+    if (S.id) {
+      const s = S.data.project.settings;
+      if (f.has('use')) await api('PUT', `/api/projects/${S.id}/settings`, { ...s, connections: [...new Set([...s.connections, name])] });
+      settingsFor = null; S.links = await api('GET', `/api/projects/${S.id}/connections`); await loadState();
+    }
+    toast(`«${name}» está añadido${S.id && f.has('use') ? ' y activo en este proyecto' : '. Actívalo en los Ajustes de cada proyecto'}.`);
+  }, h('h2', {}, 'Añadir conector'), h('p', {}, 'Pega lo que te dé la web del servicio, tal cual. Vale una dirección, un comando o un bloque que empiece por { }.'),
+  field('Conector', null, h('textarea', { name: 'paste', id: 'c-paste', rows: 4, required: true, maxlength: 8000, spellcheck: 'false', autocomplete: 'off', placeholder: 'https://…  o  npx -y …' })),
+  field('Nombre', 'Si lo dejas vacío, se pone solo.', h('input', { name: 'name', id: 'c-name', maxlength: 60, autocomplete: 'off' })),
+  S.id ? sw('use', true, `Usarlo en ${S.data?.project.name ?? 'este proyecto'}`, 'Las IAs podrán leer y cambiar datos de ese servicio en las tareas que apruebes.') : '',
+  h('p', { class: 'mute' }, 'Se guarda en Claude Code, en tu ordenador. Añade solo conectores de sitios en los que confíes. Los que piden entrar con tu cuenta en una web puede que no funcionen; busca si ofrecen una clave.'),
+  h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('link'), h('span', {}, 'Añadir')), cancel())));
 }
 /* Cuentas: cada una con su sesión. Se conectan delante del ordenador, en una ventana del programa oficial. */
 function newAccount(provider) {
@@ -600,7 +647,7 @@ function settingsForm(p) {
     const f = new FormData(e.target);
     save.disabled = true; msg.textContent = '';
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), connections: f.getAll('link'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
+      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
       if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
     } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
@@ -612,9 +659,11 @@ function settingsForm(p) {
   h('div', { class: 'two' }, field('Máximo de tareas por plan', null, n('maxTasks', s.maxTasks, 1, 20)), sw('second', s.secondOpinion, 'Segunda opinión', 'La otra IA repasa cada plan.')),
   field('Notas para las IAs', 'Tecnologías, estilo, cosas que no deben tocar…', h('textarea', { name: 'notes', id: 's-notes', rows: 4, maxlength: 8000, value: s.notes })),
   sw('fast', s.fast !== false, 'Modo rápido de Codex', 'Si lo tienes puesto en tu Codex, LinkAIs también lo usa: falla menos por saturación, pero gasta más cuota.'),
-  h('h2', {}, 'Conexiones'), h('p', { class: 'mute' }, 'Los servidores MCP que ya tienes en Claude y Codex. Al activar uno, las dos IAs pueden usarlo, también para cambiar datos fuera del proyecto. El plan te dirá qué tarea lo usa antes de que lo apruebes.'),
+  sw('open', s.open !== false, 'Claude puede ejecutar programas', 'Como en Claude Code: decide él qué es seguro y no te pregunta. Si lo quitas, solo usa una lista corta de comandos y puede quedarse a medias. Codex trabaja siempre en su zona aislada.'),
+  h('h2', { id: 'links-title' }, 'Conexiones'), h('p', { class: 'mute' }, 'Los servidores MCP que ya tienes en Claude y Codex. Al activar uno, las dos IAs pueden usarlo, también para cambiar datos fuera del proyecto. El plan te dirá qué tarea lo usa antes de que lo apruebes.'),
   h('ul', { class: 'links' }, h('li', {}, sw('web', s.web, 'Buscar en internet', 'Para documentación y datos recientes. Las dos IAs, también al planificar.')),
     [...S.links, ...s.connections.filter((c) => !S.links.some((l) => l.name === c)).map((name) => ({ name, gone: true }))].map((l) => { const el = sw(`link-${l.name}`, s.connections.includes(l.name), l.name, l.gone ? 'Ya no la encuentro en Claude ni en Codex.' : `En ${l.from.map((x) => NAMES[x] ?? 'el proyecto').join(' y ')}${l.kind === 'http' ? ` · ${l.where}` : ' · en este ordenador'}`); const i = el.querySelector('input'); i.name = 'link'; i.value = l.name; return h('li', {}, el); })),
+  !AWAY && h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn quiet', onclick: newConnector }, icon('plus'), h('span', {}, 'Añadir conector'))),
   h('h2', {}, 'Privacidad'), h('p', { class: 'mute' }, 'Quién puede recibir los archivos y mensajes de este proyecto. Si es de tu empresa, deja solo la IA que tenga autorizada.'),
   h('div', { class: 'two' }, sw('see-claude', s.allow.claude, 'Claude', 'Anthropic, con tu suscripción.'), sw('see-codex', s.allow.codex, 'Codex', 'OpenAI, con tu suscripción.')), msg, h('div', { class: 'btns' }, save));
 }
@@ -716,7 +765,8 @@ function palette() {
     ...(S.data?.runs ?? []).map((r) => ({ t: r.title, s: `Trabajo, ${RUN[r.status].toLowerCase()}`, i: 'jobs', f: () => { S.open.add(`j${r.id}`); go({ tab: 'jobs' }); setTimeout(() => document.querySelector(`[data-key="j${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); } })),
     { t: 'Añadir proyecto', s: 'Acción', i: 'plus', f: newDialog },
     { t: 'Conectar LM Studio u Ollama', s: 'Acción', i: 'local', f: talk.openLocal }, { t: 'Hablar por voz', s: 'Acción', i: 'mic', f: talk.openVoice },
-    ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
+    ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Añadir conector', s: 'Acción', i: 'link', f: newConnector }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
+    { t: 'Qué puedes hacer', s: 'Ayuda', i: 'help', f: () => help.show() },
     { t: isDark() ? 'Tema claro' : 'Tema oscuro', s: 'Acción', i: 'settings', f: () => setTheme(isDark() ? 'light' : 'dark', innerWidth / 2, innerHeight / 3) },
   ];
   let at = 0, found = cmds;
@@ -736,7 +786,7 @@ function palette() {
 
 /* Estado y navegación */
 function render(bottom) {
-  renderNav(); renderRail(); renderDock();
+  renderNav(); renderRail(); renderDock(); help.draw();
   ({ chat: () => renderChat(bottom === true), jobs: renderJobs, usage: renderUsage, settings: renderSettings })[S.tab]();
   const p = S.projects?.find((x) => x.id === S.id);
   const waiting = S.projects?.filter((x) => x.status === 'ready' || x.status === 'proposed').length;
@@ -813,8 +863,16 @@ function keep(id, d) {
 const talk = createTalk({ S, api, toast, dialog, closeDialog, insert: insertText, render: () => render(), loadLocal: () => loadLocal() });
 const phone = createPhone({ S, api, toast, store, dialog, closeDialog, render, reload: () => loadState(true) });
 function showTour() {
-  tour({ dialog, closeDialog, last: S.projects?.length ? 'Empezar' : 'Añadir un proyecto', onEnd: () => { if (!S.projects?.length) newDialog(); else if (S.id) { go({ tab: 'chat' }); $('msg').focus(); } } });
+  tour({ dialog, closeDialog, last: 'Cómo se hace', onEnd: () => setTimeout(() => help.show(), reduced() ? 0 : 200) });
 }
+const help = createHelp({ S, AWAY, NAMES, dialog, closeDialog, act: {
+  project: () => setTimeout(newDialog, 170), account: (id) => setTimeout(newAccount, 170, id), connector: () => setTimeout(newConnector, 170),
+  local: () => setTimeout(talk.openLocal, 170), voice: () => setTimeout(talk.openVoice, 170), phone: () => setTimeout(phone.open, 170), phones: phone.count, tour: showTour,
+  usage: () => go({ tab: 'usage' }), locked: attempt(checkFiles),
+  login: attempt(async (id) => { await api('POST', '/api/accounts/login', { provider: id, id: 'main' }); toast('Inicia sesión en la ventana que se ha abierto.'); await loadQuota(); }),
+  links: () => { go({ tab: 'settings' }); let n = 0; const t = setInterval(() => { const el = $('links-title'); if (el || ++n > 40) { clearInterval(t); el?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } }, 100); },
+  write: (text) => { if (!S.id) return setTimeout(newDialog, 170); go({ tab: 'chat' }); const el = $('msg'); if (!el.value.trim()) { el.value = text; draft(); } setTimeout(() => el.focus(), 180); },
+} });
 
 /* iOS da a las apps instaladas menos alto del que tiene la pantalla: debajo no deja pintar nada, así que ahí no va nada que se toque. Tampoco encoge la página al abrir el teclado. */
 if (AWAY || matchMedia('(pointer:coarse)').matches) {
@@ -849,6 +907,8 @@ addEventListener('pointerdown', (e) => { if (S.menu && !e.target.closest('#plus,
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); } });
 addEventListener('pointermove', (e) => { const b = e.target.closest?.('.btn,.round'); if (b) { const r = b.getBoundingClientRect(); b.style.setProperty('--mx', `${e.clientX - r.left}px`); b.style.setProperty('--my', `${e.clientY - r.top}px`); } }, { passive: true });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
+let seeing;
+for (const [el, ev] of [[$('log'), 'scroll'], [window, 'resize']]) el.addEventListener(ev, () => { seeing ??= requestAnimationFrame(() => { seeing = null; renderJob(); }); }, { passive: true });
 for (const el of [$('nav'), $('composer')]) lens(el);
 for (const el of document.querySelectorAll('#stage .scroll')) elastic(el, el.firstElementChild);
 

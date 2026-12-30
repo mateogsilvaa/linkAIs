@@ -36,6 +36,7 @@
     <span class="pill" aria-hidden="true"></span>
     <a href="#pasos" data-en="How it works">Cómo funciona</a>
     <a href="#cuota" data-en="Quota">Cuota</a>
+    <a href="#conecta" data-en="Connect">Conecta</a>
     <a href="#locales" data-en="Local AIs">IAs locales</a>
     <a href="#confianza" data-en="Your PC">En tu PC</a>
   </nav>
@@ -54,7 +55,8 @@
       <h1 data-en="Claude and Codex, on the same team">Claude y Codex, en el mismo equipo</h1>
       <p data-en="Ask for something big. One AI writes, the other reviews, and your folder does not change until you say so. It works with the subscriptions you already have.">Pide algo grande. Una IA escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
       <div class="btns">
-        <a class="btn big" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a>
+        <a class="btn big get" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a>
+        <button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button>
         <a class="btn big quiet" href="https://github.com/mateogsilvaa/linkAIs" data-en="Read the code">Ver el código</a>
       </div>
       <p class="fine" data-en="Free and open source, for Windows 10 and 11.">Gratis y de código abierto, para Windows 10 y 11.</p>
@@ -80,7 +82,6 @@
     <div class="lead">
       <h2 data-en="It never burns your whole quota">No se come toda tu cuota</h2>
       <p data-en="LinkAIs reads the real usage of your plans and stops at the cap you set. If one AI runs out, its tasks go to the other. Move the two bars.">LinkAIs lee el uso real de tus planes y para en el tope que tú pongas. Si una IA se queda sin margen, sus tareas pasan a la otra. Mueve las dos barras.</p>
-      <p data-en="If you have several accounts, for work and personal, choose which one each project uses.">Si tienes varias cuentas, la personal y la del trabajo, eliges cuál usa cada proyecto.</p>
     </div>
     <div class="glass board">
       <div class="dials">
@@ -89,6 +90,22 @@
       </div>
       <p id="state" role="status"></p>
       <div class="split-lanes" id="split"></div>
+    </div>
+  </section>
+
+  <section id="conecta" class="wrap">
+    <div class="lead">
+      <h2 data-en="Connect what you already use">Conecta lo que ya usas</h2>
+      <p data-en="The app shows you everything it can do, with a drawing, short steps and a button that does it.">La app te enseña todo lo que puede hacer, con un dibujo, pasos cortos y el botón que lo hace.</p>
+    </div>
+    <div class="hook">
+      <div class="glass shot"><picture><img id="guide" width="2160" height="1350" loading="lazy" alt="La pantalla «Qué puedes hacer» de LinkAIs, con una tarjeta ilustrada para cada cosa"></picture></div>
+      <ul class="perks">
+        <li><h3 data-en="Several accounts of the same AI">Varias cuentas de la misma IA</h3><p data-en="Personal and work, Claude and Codex. Each project uses the one you choose.">La personal y la del trabajo, de Claude y de Codex. Cada proyecto usa la que tú elijas.</p></li>
+        <li><h3 data-en="Your connectors">Tus conectores</h3><p data-en="The MCP servers you have in Claude Code and Codex are already there. For a new one, paste its address or command.">Los servidores MCP que tienes en Claude Code y Codex ya aparecen. Si es nuevo, pega su dirección o su comando.</p></li>
+        <li><h3 data-en="Git, without knowing git">Git, sin saber git</h3><p data-en="It works in any folder. If your changes clash with a job, one button asks the AIs to join both versions, and you review the result.">Funciona en cualquier carpeta. Si tus cambios chocan con un trabajo, un botón pide a las IAs que junten las dos versiones, y tú revisas el resultado.</p></li>
+        <li><h3 data-en="A chat you can follow">Un chat que se puede seguir</h3><p data-en="Everything stays in order. The open job is always one tap away, above the message box.">Todo queda en orden. El trabajo abierto está siempre a un toque, encima de la caja de texto.</p></li>
+      </ul>
     </div>
   </section>
 
@@ -138,7 +155,7 @@
       </dl>
       <aside>
         <h3 data-en="The risk that does exist">El riesgo que sí existe</h3>
-        <p data-en="On Windows, Claude has no sandbox. It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use LinkAIs with projects you trust.">En Windows, Claude no tiene sandbox. Solo puede usar una lista corta de comandos, pero las pruebas y los scripts del proyecto sí se ejecutan en tu PC. Usa LinkAIs con proyectos en los que confíes.</p>
+        <p data-en="On Windows, Claude has no sandbox. It runs programs on your PC using Claude Code's automatic mode, which blocks what it considers dangerous but can get it wrong. You can limit it to a short list of commands in each project. Use LinkAIs with projects you trust.">En Windows, Claude no tiene sandbox. Ejecuta programas en tu PC con el modo automático de Claude Code, que corta lo que considera peligroso pero puede equivocarse. En cada proyecto puedes limitarlo a una lista corta de comandos. Usa LinkAIs con proyectos en los que confíes.</p>
         <a href="https://github.com/mateogsilvaa/linkAIs/blob/main/SECURITY.md" data-en="Security details">Detalles de seguridad</a>
       </aside>
     </div>
@@ -150,9 +167,9 @@
         <h2 data-en="Download it and open it">Descárgala y ábrela</h2>
         <p data-en="Extract the whole ZIP and open <code>LinkAIs.exe</code>. It brings its own Node. You need git, Claude Code and Codex CLI installed, with your sessions open.">Extrae todo el ZIP y abre <code>LinkAIs.exe</code>. Ya trae Node. Necesitas git, Claude Code y Codex CLI instalados, con tus sesiones iniciadas.</p>
         <p data-en="It is not signed, so Windows or your antivirus may warn you. If you would rather not run it, start LinkAIs from the code.">No está firmado, así que Windows o tu antivirus pueden avisarte. Si prefieres no ejecutarlo, arranca LinkAIs desde el código.</p>
-        <div class="btns"><a class="btn big" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a></div>
+        <div class="btns"><a class="btn big get" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a><button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button></div>
       </div>
-      <div>
+      <div class="dev">
         <h3 data-en="Or from the code">O desde el código</h3>
         <p data-en="You need Node 24 or later, git, and Codex CLI with your session open. Then open <code>http://localhost:4317</code>.">Necesitas Node 24 o superior, git y Codex CLI con tu sesión iniciada. Después abre <code>http://localhost:4317</code>.</p>
         <p data-en="The app is only in Spanish for now.">Por ahora la app está solo en español.</p>

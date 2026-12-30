@@ -7,12 +7,13 @@ import { openDb } from './db.js';
 import { createQuota } from './quota.js';
 import { createOrchestrator } from './orchestrator.js';
 import { randomUUID } from 'node:crypto';
-import { prepareRepo, isRepoRoot, useApart, left } from './git.js';
+import { prepareRepo, isRepoRoot, useApart, left, locked } from './git.js';
+import { repair } from './windows.js';
 import { claude } from './providers/claude.js';
 import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
 import { createVoice, MAX_SECONDS } from './voice.js';
-import { discover, publicView } from './connections.js';
+import { discover, publicView, addConnection } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
 import { createAccounts, PAID } from './accounts.js';
 import { fingerprint, loads, supervise, watch, RESTART } from './update.js';
@@ -21,6 +22,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const version = fingerprint(PUBLIC);
+const TOUR = 2; // súbelo cuando el tutorial cambie tanto que merezca enseñarse otra vez
 const int = (v, min, max, name) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name}: pon un número entre ${min} y ${max}.`);
@@ -50,7 +52,7 @@ async function bodyOf(req) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return no(400, 'La petición no se entiende.'); }
 }
 
-export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login, voice: voiceOpts = {} } = {}) {
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login, fix = repair, connect = addConnection, voice: voiceOpts = {} } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
@@ -161,8 +163,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const state = p && !p.archived ? 'added' : !isDir(dir) ? (fs.existsSync(dir) ? 'invalid' : 'new') : (await isRepoRoot(dir)) ? 'repo' : fs.readdirSync(dir).length ? 'nogit' : 'new';
       return { state, dirs };
     },
-    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: !!db.kv('tour') }),
-    'POST /api/tour': () => { db.setKv('tour', true); return {}; },
+    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: db.kv('tour') === TOUR }),
+    'POST /api/tour': () => { db.setKv('tour', TOUR); return {}; },
     'GET /api/remote': () => phones(),
     'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await phones() }),
     'POST /api/remote/off': async () => { await remote.disable(); return phones(); },
@@ -170,6 +172,16 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'POST /api/remote/forget': (_, b) => { remote.revoke(String(b.id)); return phones(); },
     'POST /api/remote/autostart': async (_, b) => { await remote.setAutostart(b.on === true); return remote.status(); },
     'GET /api/projects/:id/connections': async (id) => (await connections(mustProject(id).path)).map(publicView),
+    // Se guarda en Claude Code con su propio programa. LinkAIs no se queda las claves.
+    'POST /api/connections': async (_, b) => ({ name: await connect(b.name, text(b.paste, 8000, 'Conector')) }),
+    /** Archivos que Windows no deja leer. Con `fix`, pide permiso de administrador y los recupera. */
+    'POST /api/projects/:id/locked': async (id, b) => {
+      const p = mustProject(id);
+      let list = await locked(p.path);
+      if (b.fix === true && list.length) { await fix(p.path, list); list = await locked(p.path); }
+      if (!list.length && db.get("SELECT id FROM runs WHERE project_id=? AND trouble='permisos'", p.id)) { db.db.prepare("UPDATE runs SET trouble=NULL, error=NULL WHERE project_id=? AND trouble='permisos'").run(p.id); emit({ type: 'changed', projectId: p.id }); }
+      return { count: list.length, files: list.slice(0, 5) };
+    },
     'GET /api/record': () => db.record(),
     'POST /api/projects/:id/memory': (id, b) => {
       if (!db.remember(mustProject(id).id, text(b.text, 300, 'Decisión'), 'user')) throw new Error('Eso ya está apuntado.');
@@ -215,6 +227,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
         })),
         web: b.web === true,
         fast: b.fast !== false,
+        open: b.open !== false,
         maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
         weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
       } });
@@ -252,7 +265,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'GET /api/models': async () => Object.fromEntries(await Promise.all(Object.values(providers).map(async (p) => [p.id, await p.models().catch(() => [])]))),
     'GET /api/runs/:id/diff': (id) => orch.diff(Number(id)),
   };
-  for (const a of ['approve', 'reject', 'pause', 'resume', 'merge', 'discard']) {
+  for (const a of ['approve', 'reject', 'pause', 'resume', 'merge', 'solve', 'discard']) {
     routes[`POST /api/runs/:id/${a}`] = async (id, b) => { await orch[a](Number(id), b); return {}; };
   }
 
@@ -283,7 +296,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       }
       if (!phone) return fail(401, 'Este móvil no está vinculado.');
       // Quién puede entrar solo se decide delante del ordenador.
-      if (/^\/api\/(remote|tour|accounts|voice\/install)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
+      if (/^\/api\/(remote|tour|accounts|voice\/install|connections)|\/locked$/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
     if (url.pathname === '/api/events') {

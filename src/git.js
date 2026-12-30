@@ -202,7 +202,9 @@ export async function commitAll(wt, message) {
   const changed = h ? Object.keys(h.files).filter((f) => { const now = stat(path.join(wt, f)); return now && !same(now, h.files[f].to); }) : [];
   if (changed.length) await pathspec(wt, ['add', '-f'], changed);
   await git(wt, 'add', '-A');
-  if (!(await git(wt, 'status', '--porcelain'))) return null;
+  // Una unión a medias se cierra aunque el resultado sea igual que antes: si no, git olvidaría que se hizo.
+  const joining = await git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').then(() => true, () => false);
+  if (!joining && !(await git(wt, 'status', '--porcelain'))) return null;
   // Son commits de una copia de trabajo: los ganchos y la firma del proyecto no están preparados para ella y la pararían.
   await git(wt, ...(await author(wt)), '-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', message);
   return git(wt, 'rev-parse', 'HEAD');
@@ -229,31 +231,103 @@ const move = (a, b) => {
   try { fs.renameSync(a, b); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.copyFileSync(a, b); fs.rmSync(a); }
 };
 
+/** Se sabe qué ha pasado: `kind` dice cómo se arregla desde la pantalla. */
+const trouble = (kind, message) => Object.assign(new Error(message), { kind });
+const some = (list, n = 3) => list.slice(0, n).map((f) => `«${f}»`).join(', ') + (list.length > n ? ` y ${list.length - n} más` : '');
+const unreadable = (e) => ['EPERM', 'EACCES'].includes(e.code);
+
+/** Archivos y carpetas del proyecto que Windows no deja leer: suelen ser de la cuenta aislada con la que trabaja Codex. */
+export async function locked(dir, max = 200) {
+  const found = [], queue = [''];
+  while (queue.length && found.length < max) {
+    await Promise.all(queue.splice(0, 16).map(async (at) => {
+      const full = path.join(dir, at);
+      try {
+        for (const e of await fs.promises.readdir(full, { withFileTypes: true })) {
+          const f = path.join(at, e.name);
+          if (e.isDirectory() && !['.git', 'node_modules'].includes(e.name)) queue.push(f);
+          else if (e.isFile()) try { await (await fs.promises.open(path.join(dir, f), 'r')).close(); } catch (x) { if (unreadable(x)) found.push(f); }
+        }
+      } catch (e) { if (unreadable(e)) found.push(at); }
+    }));
+  }
+  return found;
+}
+
+/** Archivos del trabajo donde han quedado marcas de un choque. */
+async function marked(wt, from, to) {
+  const line = '^(<<<<<<<|>>>>>>>) ';
+  const touched = (await git(wt, 'diff', '--name-only', '-z', '-G', line, from, to)).split('\0').filter(Boolean);
+  if (!touched.length) return [];
+  const has = new Set((await git(wt, 'grep', '-lzE', line, to).catch(() => '')).split('\0').map((f) => f.slice(to.length + 1)));
+  return touched.filter((f) => has.has(f));
+}
+
+/** Trae a la copia lo que haya cambiado en el proyecto. Devuelve los archivos que chocan, que quedan marcados para resolverlos. */
+export async function bringBase(repo, run) {
+  await snapshot(repo);
+  await unlock(run.worktree);
+  await commitAll(run.worktree, `A medias: ${run.title}`);
+  const sha = await git(repo, 'rev-parse', run.base);
+  try {
+    await git(run.worktree, ...(await author(run.worktree)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', 'Trae los cambios del proyecto', sha);
+    return { sha, files: await marked(run.worktree, sha, 'HEAD') };
+  } catch (e) {
+    const files = (await git(run.worktree, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter(Boolean);
+    if (!files.length) { await git(run.worktree, 'merge', '--abort').catch(() => {}); throw e; }
+    return { sha, files };
+  }
+}
+
 export async function mergeRun(repo, run) {
   await snapshot(repo);
   const cur = await git(repo, 'branch', '--show-current');
   if (cur !== run.base) throw new Error(`El proyecto está en la rama «${cur}» y este trabajo salió de «${run.base}». Cambia de rama y vuelve a intentarlo.`);
-  if (await git(repo, 'status', '--porcelain', '--untracked-files=no')) throw new Error('Tienes cambios sin guardar en el proyecto. Haz commit o guárdalos antes de integrar.');
+  const mess = (await git(repo, '-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''));
+  if (mess.length) throw trouble('guardar', `Has cambiado ${some(mess)} y git aún no lo tiene guardado. Guarda tus cambios y vuelve a integrar: así no se pierde nada.`);
+  const half = await marked(run.worktree, run.base_sha, run.branch);
+  if (half.length) throw trouble('choque', `Quedan marcas de un choque sin resolver en ${some(half)}.`);
   // Un archivo pesado tuyo solo se cambia si sigue como estaba al empezar, y antes se guarda el original.
   const h = apart.get(repo) && await readHeavy(run.worktree), moved = [];
-  const safe = h && path.join(apart.get(repo), 'antes', String(run.id ?? run.branch.replace(/\W/g, '-')));
+  const safe = path.join(apart.get(repo) ?? await git(repo, 'rev-parse', '--absolute-git-dir'), 'antes', String(run.id ?? run.branch.replace(/\W/g, '-')));
   const back = () => { for (const [a, b] of moved.splice(0).reverse()) { fs.rmSync(a, { force: true }); move(b, a); } };
   try {
-    if (h) {
+    {
       const tracked = new Set((await git(repo, 'ls-files', '-z')).split('\0'));
-      const news = (await git(repo, 'diff', '--name-only', '-z', '--diff-filter=A', run.base_sha, run.branch)).split('\0').filter((f) => h.files[f] && !tracked.has(f));
-      const mine = news.filter((f) => { const now = stat(path.join(repo, f)); return now && !same(now, h.files[f].from); });
+      const news = (await git(repo, 'diff', '--name-only', '-z', '--diff-filter=A', run.base_sha, run.branch)).split('\0').filter((f) => f && !tracked.has(f) && stat(path.join(repo, f)));
+      const mine = news.filter((f) => h?.files[f] && !same(stat(path.join(repo, f)), h.files[f].from));
       if (mine.length) throw new Error(`Has cambiado ${mine.map((f) => `«${f}»`).slice(0, 5).join(', ')} mientras las IAs trabajaban en ${mine.length === 1 ? 'él' : 'ellos'}.`);
-      for (const f of news) if (stat(path.join(repo, f))) { const a = path.join(repo, f), b = path.join(safe, f); move(a, b); moved.push([a, b]); }
+      // Los que git no conocía: iguales, se cambian sin más; distintos, son tuyos y no se tocan.
+      const shut = [], yours = [];
+      for (const f of news) {
+        if (h?.files[f]) continue;
+        try { if (!fs.readFileSync(path.join(repo, f)).equals(fs.readFileSync(path.join(run.worktree, f)))) yours.push(f); } catch (e) { if (!unreadable(e)) throw e; shut.push(f); }
+      }
+      if (shut.length) throw trouble('permisos', `Windows no deja leer ni cambiar ${some(shut)} en tu carpeta, y este trabajo ${shut.length === 1 ? 'lo trae' : 'los trae'} también. Suele pasar con archivos que creó Codex por su cuenta.`);
+      if (yours.length) throw trouble('tuyos', `En tu carpeta ya hay otra versión de ${some(yours)}, y git no la tenía guardada. Cámbiale el nombre o muévela, y vuelve a integrar.`);
+      for (const f of news) { const a = path.join(repo, f), b = path.join(safe, f); move(a, b); moved.push([a, b, !!h?.files[f]]); }
     }
     await git(repo, ...(await author(repo)), 'merge', '--no-ff', '-m', `Integra: ${run.title}`, run.branch);
   } catch (e) {
+    const clash = (await git(repo, '-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean);
     await git(repo, 'merge', '--abort').catch(() => {});
     back();
-    throw new Error(`No se ha podido integrar y el proyecto queda como estaba. ${e.message}`);
+    if (clash.length) throw trouble('choque', `Tu proyecto ha cambiado mientras tanto en los mismos sitios: ${some(clash)}. Hay que juntar las dos versiones.`);
+    throw Object.assign(new Error(`No se ha podido integrar y el proyecto queda como estaba. ${e.message}`), { kind: e.kind });
   }
-  return moved.length ? { count: moved.length, dir: safe } : null;
+  const kept = moved.filter((m) => m[2]).length;
+  return kept ? { count: kept, dir: safe } : null;
 }
+
+/** Qué clase de archivos han cambiado, para contarlo sin adornos. */
+export async function tally(run) {
+  const list = (await git(run.worktree, 'diff', '--name-only', '-z', run.base_sha, 'HEAD')).split('\0').filter(Boolean);
+  const test = (f) => /(^|\/)(tests?|__tests__|spec|qa)\/|\.(test|spec)\.\w+$/i.test(f), code = (f) => /\.(m?[jt]sx?|cjs|py|rb|go|rs|java|kt|swift|c|h|cc|hpp|cpp|cs|php|sql|vue|svelte|astro|html?|s?css|less|sh|ps1|lua|dart|glsl|wgsl)$/i.test(f);
+  const tests = list.filter((f) => test(f) && code(f)).length, real = list.filter((f) => !test(f) && code(f)).length;
+  return { all: list.length, code: real, tests, rest: list.length - real - tests };
+}
+/** Para que una IA pueda mirar con git una carpeta cuyo historial está aparte. Solo sirve para leer. */
+export const viewEnv = (dir) => ({ GIT_OPTIONAL_LOCKS: '0', ...(apart.get(dir) ? { GIT_DIR: apart.get(dir), GIT_WORK_TREE: dir } : {}) });
 
 export async function removeWorktree(repo, run, { force = false } = {}) {
   if (run.worktree && fs.existsSync(run.worktree)) await git(repo, 'worktree', 'remove', '--force', run.worktree);

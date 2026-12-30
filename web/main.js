@@ -153,9 +153,12 @@ const STEPS = [
   ['pedir', ['Lo pides en el chat', 'You ask in the chat'], ['Con tus palabras. Una IA lee el proyecto y propone tareas: quién hace cada una, con qué modelo y por qué.', 'In your own words. One AI reads the project and proposes tasks: who does each one, with which model and why.']],
   ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, la otra IA da su segunda opinión. Puedes pasar tareas de una a otra.', 'The other AI gives a second opinion first. You can move tasks from one to the other.']],
   ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Las tareas grandes se reparten entre subagentes que trabajan a la vez. Revisa quien no ha escrito el cambio, y LinkAIs te avisa si no ha habido revisión cruzada.', 'Big tasks are split between subagents that work at the same time. Whoever did not write the change reviews it, and LinkAIs warns you if there was no cross-review.']],
-  ['cambios', ['Decides tú', 'You decide'], ['Ves cada línea que ha cambiado. Lo integras, lo descartas o pides más.', 'You see every line that changed. Merge it, discard it or ask for more.']],
+  ['cambios', ['Decides tú', 'You decide'], ['Ves cada línea que ha cambiado. Lo integras, lo descartas o pides más. Si choca con tus propios cambios, LinkAIs te dice por qué y cómo arreglarlo.', 'You see every line that changed. Merge it, discard it or ask for more. If it clashes with your own changes, LinkAIs explains why and how to fix it.']],
 ];
 let step = 0;
+/** En una pantalla estrecha, las capturas son las de la app en el móvil: las de ordenador no se leen. */
+const narrow = matchMedia('(max-width:700px)');
+const shot = (id) => `img/${id}-${dark() ? 'oscuro' : 'claro'}${narrow.matches ? '-m' : ''}.webp`;
 const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 function drawSteps() {
   morphKids($('steps'), STEPS.map(([id, title, text], i) => h('div', { class: `step ${i === step ? 'open' : ''}`, key: id },
@@ -167,7 +170,7 @@ function drawSteps() {
 function drawShots(all) {
   for (const [i, v] of [...$('screen').children].entries()) {
     if (!all && i !== step) continue;
-    const src = `img/${v.dataset.id}-${dark() ? 'oscuro' : 'claro'}.webp`, img = v.lastChild;
+    const src = shot(v.dataset.id), img = v.lastChild;
     if (img.getAttribute('src') === src) continue;
     v.classList.remove('in'); img.onload = () => v.classList.add('in'); img.src = src;
   }
@@ -263,8 +266,10 @@ function drawTheme() {
   $('theme').classList.toggle('dark', on); disc.setAttribute('d', d); disc.style.setProperty('d', `path("${d}")`);
   $('theme').setAttribute('aria-label', on ? L('Cambiar al tema claro', 'Switch to light theme') : L('Cambiar al tema oscuro', 'Switch to dark theme'));
   $('phone').src = `img/movil-${on ? 'oscuro' : 'claro'}.webp`;
+  $('guide').src = shot('guia');
   drawShots();
 }
+narrow.addEventListener('change', drawTheme);
 $('theme').onclick = () => {
   const r = $('theme').getBoundingClientRect(), next = dark() ? 'light' : 'dark';
   themeWipe(r.left + r.width / 2, r.top + r.height / 2, () => { document.documentElement.dataset.theme = next; localStorage.setItem('theme', next); drawTheme(); });
@@ -283,6 +288,15 @@ function speak() {
   drawDemo(); drawSteps(); drawSplit(); drawJobs(); drawModels(); drawTheme(); drawCopy('open'); menu(false); placePill();
 }
 $('lang').onclick = () => { lang = L('en', 'es'); localStorage.setItem('lang', lang); speak(); };
+
+/* ---------- En el móvil no sirve de nada descargar un ZIP de Windows: se manda el enlace al ordenador ---------- */
+document.documentElement.classList.toggle('mobile', /Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia('(pointer:coarse) and (max-width:1100px)').matches));
+for (const b of document.querySelectorAll('.send')) b.onclick = async () => {
+  const url = location.href.split('#')[0];
+  if (navigator.share) return navigator.share({ title: 'LinkAIs', url }).catch(() => {});
+  try { await navigator.clipboard.writeText(url); } catch { return; }
+  const was = b.textContent, done = L('Enlace copiado', 'Link copied'); b.textContent = done; say(done); setTimeout(() => { if (b.textContent === done) b.textContent = was; }, 2200);
+};
 
 /* ---------- Copiar, luz de los botones, cristal y rebote ---------- */
 function drawCopy(name) { morphKids($('copy'), [icon(name === 'check' ? 'check' : 'jobs'), h('span', {}, name === 'check' ? L('Copiado', 'Copied') : L('Copiar', 'Copy'))]); $('copy').classList.toggle('ok', name === 'check'); }

@@ -30,8 +30,12 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 🔍 **Se revisan entre ellas.** Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
 - 🧪 **Trabajan en una copia.** Ves cada línea que cambia, y la integras, la descartas o pides más.
 - 🔋 **La cuota te dura.** Lee el uso real de los dos planes y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
+- 🛠️ **Trabajan de verdad.** Ejecutan pruebas y programas y consultan el historial de git, como en Claude Code y Codex.
 - ⚡ **Trabaja en paralelo.** Las investigaciones van a la vez y las tareas grandes se reparten entre subagentes. Si pides algo más a mitad, se suma al trabajo en marcha.
-- 👥 **Varias cuentas.** Añade la del trabajo junto a la personal y elige cuál usa cada proyecto.
+- 👥 **Varias cuentas de la misma IA.** La personal y la del trabajo, de Claude y de Codex. Eliges cuál usa cada proyecto.
+- 🔌 **Tus conectores.** Los servidores MCP que tienes en Claude Code y Codex ya aparecen. Si es nuevo, pega su dirección o su comando.
+- 🔀 **Integrar sin sustos.** Si un trabajo choca con tus cambios, LinkAIs te dice por qué, y un botón pide a las IAs que junten las dos versiones. También puedes escribir «intégralo» en el chat.
+- 👋 **Te enseña cómo.** Una pantalla ilustrada reúne todo lo que puede hacer LinkAIs, lo que ya tienes conectado y el botón para lo demás.
 - 🎙️ **Habla en vez de escribir.** En el ordenador y en el móvil. Tu voz se convierte en texto en tu propio ordenador y no sale de él.
 - 📱 **Síguelo desde el móvil.** Tu ordenador es el servidor. Lo que escribas con él apagado se envía cuando vuelve.
 - 📁 **Vale cualquier carpeta.** Repositorios de git y carpetas normales, también con archivos pesados.
@@ -47,6 +51,9 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 <td><img src="web/img/consumo-claro.webp" alt="Cuota que queda en Claude y Codex"><br><b>Mira cuánto te queda de cada plan</b></td>
 <td><img src="web/img/equipo-oscuro.webp" alt="Cinco tareas repartidas entre Claude y Codex, en modo oscuro"><br><b>Sigue el trabajo, en claro o en oscuro</b></td>
 </tr>
+<tr>
+<td colspan="2"><img src="web/img/guia-claro.webp" alt="Una tarjeta ilustrada para cada cosa que puede hacer LinkAIs"><br><b>Mira todo lo que puede hacer</b></td>
+</tr>
 </table>
 
 ## Instalar
@@ -61,7 +68,7 @@ npm run claude:login
 npm start
 ```
 
-Abre **http://localhost:4317**. Un tutorial corto te enseña el resto.
+Abre **http://localhost:4317**. Un tutorial corto te enseña el resto, y **Qué puedes hacer**, en el lateral, está siempre a mano.
 
 <details>
 <summary><b>Usarla como app de Windows, con su propia ventana</b></summary>
@@ -79,6 +86,42 @@ Deja `LinkAIs.exe` en la carpeta del proyecto, y ahí tiene que quedarse. Sin Vi
 rustup target add x86_64-pc-windows-gnullvm
 winget install MartinStorsjo.LLVM-MinGW.UCRT
 ```
+
+</details>
+
+<details>
+<summary><b>Añadir otra cuenta de la misma IA</b></summary>
+<br>
+
+1. Abre **Qué puedes hacer → Varias cuentas**, elige la IA y ponle un nombre a la cuenta.
+2. Inicia sesión en la ventana del programa oficial. Si el navegador entra solo en tu cuenta de siempre, cámbiala ahí antes.
+3. En **Ajustes**, elige qué cuenta usa cada proyecto.
+
+LinkAIs nunca pasa un proyecto de una cuenta a otra por su cuenta.
+
+</details>
+
+<details>
+<summary><b>Conectar tus herramientas (MCP)</b></summary>
+<br>
+
+Lo que ya usas en Claude Code o en Codex aparece en **Ajustes → Conexiones**. Actívalo en cada proyecto.
+
+Si es nuevo, pulsa **Añadir conector** y pega lo que te dé el servicio: una dirección `https://`, un comando como `npx -y …` o un bloque JSON. LinkAIs lo guarda en Claude Code. Los que piden entrar con tu cuenta en una web puede que no funcionen; busca si ofrecen una clave.
+
+El plan te dice qué tarea usará cada conector antes de que lo apruebes.
+
+</details>
+
+<details>
+<summary><b>Si un trabajo no se puede integrar</b></summary>
+<br>
+
+No se pierde nada: tu carpeta sigue como estaba y el trabajo dice qué ha pasado.
+
+- **Has cambiado las mismas líneas.** Pulsa **Que lo junten las IAs**. Unen las dos versiones en la copia y tú lo revisas antes de integrar.
+- **Windows no deja leer un archivo.** Puede pasar con los que crea el sandbox de Codex. Pulsa **Arreglar permisos** y acepta el aviso de Windows. Solo los archivos afectados recuperan sus permisos normales.
+- **Tienes tu propia versión de un archivo que git no conocía.** Cámbiale el nombre o muévela, y vuelve a integrar.
 
 </details>
 
@@ -132,7 +175,7 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 | **Tus archivos** | Las IAs editan una copia aparte. Tu carpeta cambia cuando integras. |
 | **Qué deja en tu PC** | Esta carpeta y `.aiplatform`, en tu carpeta de usuario. Solo arranca con Windows si lo activas. |
 
-**El riesgo que sí existe:** en Windows, Claude no tiene sandbox. Solo puede usar una lista corta de comandos, pero las pruebas y los scripts del proyecto sí se ejecutan en tu PC. Usa LinkAIs con proyectos en los que confíes. Si activas una conexión MCP, lo que cambie fuera del proyecto no se deshace al descartar un trabajo.
+**El riesgo que sí existe:** en Windows, Claude no tiene sandbox. Ejecuta programas en tu PC con el modo automático de Claude Code, que corta lo que considera peligroso pero puede equivocarse. En los ajustes de cada proyecto puedes limitarlo a una lista corta de comandos; las pruebas y los scripts se seguirían ejecutando. Usa LinkAIs con proyectos en los que confíes. Si activas una conexión MCP, lo que cambie fuera del proyecto no se deshace al descartar un trabajo.
 
 **Para desinstalarla,** desactiva en LinkAIs el acceso desde el móvil y el arranque automático, si los usabas. Ciérrala y borra esta carpeta y `.aiplatform`. Con ella se borran también tu historial y lo que no hayas integrado.
 

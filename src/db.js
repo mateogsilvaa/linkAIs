@@ -45,6 +45,7 @@ export function openDb(file) {
   column('projects', 'pinned', 'INTEGER NOT NULL DEFAULT 0');
   column('projects', 'gitdir', 'TEXT');
   column('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+  column('runs', 'trouble', 'TEXT'); // por qué no se pudo integrar: 'choque', 'permisos', 'guardar', 'tuyos' u 'otro'
   column('inbox', 'kind', 'TEXT'); // a quién va: null, 'local' o 'context'
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');

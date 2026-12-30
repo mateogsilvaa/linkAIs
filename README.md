@@ -30,8 +30,12 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🔍 **They review each other.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs tells you there was no cross-review.
 - 🧪 **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
 - 🔋 **Your quota lasts.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
+- 🛠️ **They can really work.** They run tests and programs and read the git history, as in Claude Code and Codex.
 - ⚡ **It goes in parallel.** Research runs side by side and big tasks are split between subagents. If you ask for something else halfway, it joins the job in progress.
-- 👥 **Several accounts.** Add your work account next to your personal one and choose which one each project uses.
+- 👥 **Several accounts of the same AI.** Personal and work, Claude and Codex. You choose which one each project uses.
+- 🔌 **Your connectors.** The MCP servers you have in Claude Code and Codex are already there. For a new one, paste its address or command.
+- 🔀 **Merging that explains itself.** If a job clashes with your own changes, LinkAIs says why, and one button asks the AIs to join both versions. You can also just write "merge it" in the chat.
+- 👋 **It shows you how.** One illustrated screen has everything LinkAIs can do, what is already connected, and the button for the rest.
 - 🎙️ **Talk instead of typing.** On the PC and on the phone. Your voice becomes text on your own computer and is never sent out.
 - 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
 - 📁 **Any folder works.** Git repositories and plain folders, large files included.
@@ -47,6 +51,9 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 <td><img src="web/img/consumo-claro.webp" alt="Quota left in Claude and Codex"><br><b>See what is left of each plan</b></td>
 <td><img src="web/img/equipo-oscuro.webp" alt="Five tasks split between Claude and Codex, in dark mode"><br><b>Watch them work, light or dark</b></td>
 </tr>
+<tr>
+<td colspan="2"><img src="web/img/guia-claro.webp" alt="An illustrated card for each thing LinkAIs can do"><br><b>See everything it can do</b></td>
+</tr>
 </table>
 
 ## Install
@@ -61,7 +68,7 @@ npm run claude:login
 npm start
 ```
 
-Open **http://localhost:4317**. A short tutorial shows you the rest.
+Open **http://localhost:4317**. A short tutorial shows you the rest, and **Qué puedes hacer**, in the sidebar, is always there.
 
 <details>
 <summary><b>Use it as a Windows app, with its own window</b></summary>
@@ -79,6 +86,42 @@ This leaves `LinkAIs.exe` in the project folder, where it has to stay. Without V
 rustup target add x86_64-pc-windows-gnullvm
 winget install MartinStorsjo.LLVM-MinGW.UCRT
 ```
+
+</details>
+
+<details>
+<summary><b>Add another account of the same AI</b></summary>
+<br>
+
+1. Open **Qué puedes hacer → Varias cuentas**, choose the AI and give the account a name.
+2. Sign in, in the official program's window. If the browser goes straight into your usual account, switch there first.
+3. In **Ajustes**, choose which account each project uses.
+
+LinkAIs never moves a project from one account to another by itself.
+
+</details>
+
+<details>
+<summary><b>Connect your tools (MCP)</b></summary>
+<br>
+
+What you already use in Claude Code or Codex appears in **Ajustes → Conexiones**. Turn it on for each project.
+
+For a new one, click **Añadir conector** and paste what the service gives you: an `https://` address, a command such as `npx -y …`, or a JSON block. LinkAIs saves it in Claude Code. Connectors that need you to sign in on a web page may not work; look for one that takes a key.
+
+Plans tell you which task will use each connector before you approve.
+
+</details>
+
+<details>
+<summary><b>If a job cannot be merged</b></summary>
+<br>
+
+Nothing is lost: your folder stays as it was, and the job says what happened.
+
+- **You changed the same lines.** Click **Que lo junten las IAs**. They join both versions in the copy, and you review it before merging.
+- **Windows will not let you read a file.** It can happen with files made by Codex's sandbox. Click **Arreglar permisos** and accept the Windows prompt. Only the affected files get their normal permissions back.
+- **You have your own version of a file git did not know about.** Rename it or move it, and merge again.
 
 </details>
 
@@ -132,7 +175,7 @@ Letting AIs loose on your code deserves a straight answer.
 | **Your files** | The AIs edit a separate copy. Your folder changes when you merge. |
 | **What it leaves on your PC** | This folder and `.aiplatform` in your user folder. It starts with Windows only if you turn that on. |
 
-**The real risk:** on Windows, Claude has no sandbox. It can only use a short list of commands, but a project's tests and scripts do run on your PC. Use LinkAIs with projects you trust. If you enable an MCP connection, whatever it changes outside the project is not undone when you discard a job.
+**The real risk:** on Windows, Claude has no sandbox. It runs programs on your PC with Claude Code's automatic mode, which blocks what it considers dangerous but can get it wrong. In each project's settings you can limit it to a short list of commands; tests and scripts would still run. Use LinkAIs with projects you trust. If you enable an MCP connection, whatever it changes outside the project is not undone when you discard a job.
 
 **To uninstall,** turn off phone access and automatic start in LinkAIs, if you used them. Close it, and delete this folder and `.aiplatform`. That also deletes your history and any work you have not merged.
 

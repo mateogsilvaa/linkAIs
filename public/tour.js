@@ -1,4 +1,4 @@
-// La primera vez: cuatro pasos para entender cómo se usa.
+// La primera vez: cómo se usa y qué más se puede conectar.
 import { h, morphKids } from './dom.js';
 import { slide } from './motion.js';
 const icon = (name) => h('i-con', { name });
@@ -8,6 +8,8 @@ const STEPS = [
   ['Pide lo que quieras', 'Escribe con tus palabras. Si falta algo importante, te preguntarán antes de empezar.', () => h('div', { class: 't-chat' }, h('span', { class: 't-said' }, 'Quiero cupones en la tienda, uno por cliente'), h('span', { class: 't-reply' }, h('i'), h('i')))],
   ['Aprueba el plan', 'Verás qué hace cada IA y por qué. Desliza una tarea para pasarla a la otra. Hasta que no lo apruebes, nadie escribe nada.', () => h('div', { class: 't-plan' }, card('codex', 'Codex', 'Calcular el descuento'), card('claude', 'Claude', 'Campo de cupón'), card('codex', 'Codex', 'Pruebas'))],
   ['Decide qué se queda', 'Trabajan en una copia y se revisan entre ellas. Tu carpeta cambia cuando mantienes pulsado Integrar.', () => h('div', { class: 't-merge' }, h('span', { class: 'btn' }, h('span', { class: 't-fill' }), icon('merge'), h('span', {}, 'Integrar')))],
+  ['Suma todas tus cuentas', 'Varias de Claude, varias de Codex: la personal, la del trabajo… Eliges cuál usa cada proyecto y cuánto puede gastar.', () => h('div', { class: 't-list' }, [['Claude personal', 'claude'], ['Claude del trabajo', 'claude'], ['Codex', 'codex']].map(([n, c]) => h('span', {}, h('i', { class: `t-dot ${c}` }), n)))],
+  ['Conecta lo que ya usas', 'IAs gratis en tu PC con LM Studio, tus conectores, el móvil y la voz. Todo es opcional, y ahora verás cómo se hace cada cosa.', () => h('div', { class: 't-more' }, [['local', 'LM Studio'], ['link', 'Conectores'], ['phone', 'Móvil'], ['mic', 'Voz']].map(([i, n]) => h('span', {}, icon(i), n)))],
 ];
 export function tour({ dialog, closeDialog, onEnd, last }) {
   let at = 0;

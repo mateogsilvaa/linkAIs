@@ -139,9 +139,9 @@ test('integrar no pisa cambios sin guardar ni deja un conflicto a medias', async
   await x.reach('ready');
   fs.writeFileSync(path.join(x.dir, 'c.txt'), 'persona\n');
   await git(x.dir, 'add', 'c.txt');
-  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /cambios sin guardar/);
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /aún no lo tiene guardado/);
   await git(x.dir, 'commit', '-m', 'mio');
-  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /queda como estaba/);
+  await assert.rejects(x.api('POST', `/api/runs/${run.id}/merge`), /Hay que juntar las dos versiones/);
   assert.equal(await git(x.dir, 'status', '--porcelain'), '');
   assert.equal(fs.readFileSync(path.join(x.dir, 'c.txt'), 'utf8').trim(), 'persona');
 });

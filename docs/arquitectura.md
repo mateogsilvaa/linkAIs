@@ -17,13 +17,26 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 5. **Tu aprobación.** Antes de aprobar puedes pasar una tarea a otra IA.
 6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea. Dentro de cada tarea que no sea sencilla, la IA reparte el trabajo entre subagentes que van a la vez.
 7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
-8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
+8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado. También puedes pedir en el chat que se integre.
+
+En la conversación todo va en el orden en que pasó: cada trabajo queda tras lo último que se dijo de él, y una barra encima de la caja de texto lleva al que esté abierto.
 
 En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~/.aiplatform/local`). Antes de cada trabajo y de cada integración se guardan ahí los cambios que hayas hecho a mano.
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
 Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Solo hay un trabajo abierto a la vez: si apruebas un plan con otro en marcha o en pausa, sus tareas se suman detrás. Con uno en pausa también puedes empezar el nuevo aparte. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
+
+## Si no se puede integrar
+
+Tu carpeta queda como estaba, el motivo se escribe en la conversación (así también lo leen las IAs) y el trabajo guarda su causa en `runs.trouble`:
+
+| Causa | Qué ha pasado | Cómo se sale |
+|---|---|---|
+| `choque` | Tu proyecto y el trabajo cambian lo mismo, o quedan marcas `<<<<<<<` | «Que lo junten las IAs»: el proyecto se une a la copia y una tarea nueva resuelve los archivos. Después se revisa y se integra |
+| `permisos` | Windows no deja leer un archivo tuyo que el trabajo también trae | «Arreglar permisos»: con tu permiso de administrador, esos archivos recuperan los permisos normales de su carpeta |
+| `tuyos` | Hay otra versión de un archivo que git no conocía | Moverlo o cambiarle el nombre |
+| `guardar` | Tienes cambios sin commit en tu repositorio | Guardarlos |
 
 ## Quién hace qué
 
@@ -61,7 +74,7 @@ De cada IA puedes conectar hasta seis cuentas en Ajustes, y cada proyecto usa la
 - **Consumo:** cuota de cada plan, topes que se arrastran, gasto por día y en qué se va.
 - **Ajustes:** coordinador, topes del proyecto, notas, conexiones, privacidad, memoria, tema y avisos.
 
-La primera vez se abre un tutorial de cuatro pasos, que se puede repetir desde Ajustes. Hay además un buscador de acciones (Ctrl+K), tema claro y oscuro, y animaciones que se reducen si Windows lo pide.
+La primera vez se abre un tutorial de seis pasos, que se puede repetir. «Qué puedes hacer», en el lateral, tiene una tarjeta ilustrada por función, con su estado, sus pasos y el botón que la prepara. Hay además un buscador de acciones (Ctrl+K), tema claro y oscuro, y animaciones que se reducen si Windows lo pide.
 
 ## Arquitectura
 
@@ -102,11 +115,12 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
+| `src/windows.js` | Recuperar archivos que Windows no deja leer |
 | `src/search.js` | Búsqueda por significado en el código |
 | `src/git.js` | Ramas, copias de trabajo e integración |
 | `src/remote.js` | Acceso desde el móvil: enlace, códigos, móviles vinculados y arranque con Windows |
 | `src/db.js`, `src/config.js`, `src/proc.js` | Base de datos, valores por defecto y procesos |
-| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `talk.js` (micrófono e IA local), `tour.js` (tutorial), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
+| `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `talk.js` (micrófono e IA local), `tour.js` (tutorial), `help.js` (qué puedes hacer), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
 | `src/update.js` | Recarga la pantalla y reinicia el motor cuando hay una versión nueva |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |
@@ -144,7 +158,9 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 - LinkAIs guarda los nombres de las conexiones, no sus claves. Para Claude, las claves pasan por un archivo temporal que se borra al terminar la tarea.
 - Las claves de API de Anthropic y OpenAI del entorno se quitan antes de lanzar las IAs.
 - Los commits de las copias de trabajo no pasan por los ganchos de git ni por la firma del proyecto. La integración en tu rama sí.
-- **Claude no tiene sandbox en Windows.** Está limitado a una lista de comandos, pero `npm run`, `npm install` y las pruebas ejecutan código del proyecto sin aislar.
+- **Claude no tiene sandbox en Windows.** Al hacer y revisar tareas usa el modo `auto` de Claude Code: ejecuta programas sin preguntar y corta lo que ve peligroso, pero puede equivocarse. En cada proyecto se puede volver a una lista corta de comandos. Aun así, `npm run`, `npm install` y las pruebas ejecutan código sin aislar.
+- Quien planifica solo lee. Puede consultar el historial de git, también el de las carpetas que lo tienen aparte.
+- Los conectores que añades desde LinkAIs se guardan en la configuración de Claude Code, con sus claves.
 - **Lo que una conexión cambie fuera del proyecto no se deshace** al descartar el trabajo.
 
 ## Limitaciones conocidas
@@ -156,7 +172,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
 6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`.
 7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. La versión de Claude está fijada; la de Codex es la instalada (0.180.0 al probarlo).
-8. **Sin probar:** los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
+8. **Sin probar:** «Arreglar permisos» con el aviso real de administrador (sí con las mismas órdenes sin él), conectores que piden iniciar sesión en una web, los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
 9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.
 
 ## Comandos

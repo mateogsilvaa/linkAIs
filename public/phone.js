@@ -146,5 +146,5 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     render(true);
     return flush();
   }
-  return { open, load, offer, bubble, ready, askCode, install, suggestInstall, installed, pending, flush, queue };
+  return { open, count: () => (info?.on ? info.devices.length : 0), load, offer, bubble, ready, askCode, install, suggestInstall, installed, pending, flush, queue };
 }

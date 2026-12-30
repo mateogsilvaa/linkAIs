@@ -57,6 +57,61 @@ export async function discover(projectDir, { home = os.homedir(), listCodex = co
   return [...found.values()];
 }
 
+/** Entiende lo que suelen dar las webs de los conectores: una dirección, un comando o un bloque JSON. */
+export function readPaste(name, paste) {
+  const t = paste.trim();
+  let def;
+  if (/^[{"]/.test(t)) {
+    let o;
+    try { o = JSON.parse(t.startsWith('{') ? t : `{${t.replace(/,\s*$/, '')}}`); } catch { throw new Error('Ese bloque está incompleto. Cópialo entero, con sus llaves.'); }
+    const all = o.mcpServers ?? o.servers ?? (o.command || o.url ? { [name || 'conector']: o } : o), [first, more] = Object.entries(all);
+    if (!first || more) throw new Error('Pega un solo conector cada vez.');
+    name ||= first[0]; def = first[1];
+    if (def?.url) def = { ...def, type: def.type === 'sse' ? 'sse' : 'http' };
+  } else if (/^https?:\/\/\S+$/i.test(t)) {
+    const u = new URL(t);
+    if (u.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error('Esa dirección no es segura: tiene que empezar por https.');
+    def = { type: 'http', url: t }; name ||= u.hostname.replace(/^(www|mcp|api)\./, '').split('.')[0];
+  } else {
+    // «claude mcp add nombre -- comando» y «codex mcp add…» también valen: interesa lo de detrás.
+    const add = t.match(/^(?:claude|codex)\s+mcp\s+add\s+([\s\S]*)$/);
+    if (add && !/\s--\s/.test(add[1])) {
+      const url = add[1].match(/https?:\/\/\S+/)?.[0], n = add[1].replace(/--?(transport|scope|header|url|t|s|H)\s+("[^"]*"|\S+)/g, ' ').match(/[\w-]+/)?.[0];
+      if (!url) throw new Error('No encuentro la dirección en ese comando.');
+      const headers = Object.fromEntries([...add[1].matchAll(/(?:--header|-H)\s+"([^":]+):\s*([^"]*)"/g)].map((m) => [m[1], m[2]]));
+      def = { type: 'http', url, ...(Object.keys(headers).length ? { headers } : {}) }; name ||= n;
+    } else {
+      if (add) name ||= add[1].replace(/--?(transport|scope|env|t|s|e)\s+\S+/g, ' ').match(/[\w-]+/)?.[0];
+      const words = [...(add ? add[1].split(/\s--\s/)[1] : t).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+      if (words.length < 2) throw new Error('No reconozco ese conector. Pega su dirección https, su comando completo o el bloque que empieza por { }.');
+      const env = {}; if (add) for (const m of add[1].split(/\s--\s/)[0].matchAll(/(?:--env|-e)\s+(\w+)=(\S+)/g)) env[m[1]] = m[2];
+      def = { type: 'stdio', command: words[0], args: words.slice(1), ...(Object.keys(env).length ? { env } : {}) };
+      name ||= words.findLast((w) => /[a-z]/i.test(w) && !w.startsWith('-'))?.split(/[\\/]/).pop().replace(/@.*$/, '');
+    }
+  }
+  name = String(name ?? '').trim().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  if (!NAME.test(name)) throw new Error('Ponle un nombre, solo con letras y números.');
+  if (!def || (typeof def.command !== 'string' && !/^https?:/.test(def.url ?? ''))) throw new Error('A ese conector le falta el comando o la dirección.');
+  if (def.type === 'sse') throw new Error('Ese conector usa un sistema antiguo (SSE) que LinkAIs no admite. Busca su dirección «HTTP» en su web.');
+  // En Windows npx y compañía son .cmd: sin esto, no arrancan.
+  if (process.platform === 'win32' && /^(npx|npm|pnpm|yarn|bunx)$/i.test(def.command ?? '')) def = { ...def, command: 'cmd', args: ['/c', def.command, ...(def.args ?? [])] };
+  return { name, def };
+}
+export async function addConnection(rawName, paste) {
+  const { name, def } = readPaste(typeof rawName === 'string' ? rawName.trim() : '', paste);
+  const { claudeBin } = await import('./providers/claude.js');
+  await new Promise((ok, no) => {
+    const child = execFile(claudeBin(), ['mcp', 'add-json', '-s', 'user', name, '-'], { env: agentEnv(), windowsHide: true, timeout: 30_000 }, (e, out, err) => {
+      if (!e) return ok();
+      const why = `${err}${out}`.trim();
+      no(new Error(/already exists/i.test(why) ? `Ya tienes un conector llamado ${name}. Ponle otro nombre.` : `Claude Code no ha podido guardarlo. ${why.split('\n')[0].slice(0, 200)}`));
+    });
+    // Puede llevar una clave: va por la entrada, no en la línea de comandos.
+    child.stdin.on('error', () => {}); child.stdin.end(JSON.stringify(def));
+  });
+  return name;
+}
+
 /** Lo que puede ver el panel: ni argumentos, ni variables, ni cabeceras. */
 export const publicView = (d) => {
   let where = '';

@@ -48,6 +48,32 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
   }
 
   /** Contextos que las IAs grandes tienen que leer enteros. */
+  /** Pone en claro por qué no se ha podido integrar y lo deja en la conversación, donde también lo leen las IAs. */
+  async function merge(run) {
+    const project = db.project(run.project_id);
+    let kept;
+    try { kept = await G.mergeRun(project.path, run); } catch (e) {
+      setRun(run, { error: e.message, trouble: e.kind ?? 'otro' });
+      say(project.id, 'system', `No he podido integrar «${run.title}». ${e.message} Tu proyecto sigue como estaba y el trabajo no se ha perdido.`, { run_id: run.id });
+      throw e;
+    }
+    setRun(run, { status: 'merged', error: null, trouble: null });
+    say(project.id, 'system', `«${run.title}» ya está integrado en la rama ${run.base}.${kept ? ` ${kept.count === 1 ? 'El archivo pesado que ha cambiado está guardado como era' : `Los ${kept.count} archivos pesados que han cambiado están guardados como eran`} en ${kept.dir}` : ''}`, { run_id: run.id });
+    await G.removeWorktree(project.path, run).catch((e) => say(project.id, 'system', `Integrado, pero no he podido borrar la copia de trabajo: ${e.message}`));
+  }
+  /** Junta los cambios del proyecto con los del trabajo. Si no chocan, integra; si chocan, una IA los resuelve y tú lo revisas. */
+  async function solve(run) {
+    const project = db.project(run.project_id);
+    const { sha, files } = await G.bringBase(project.path, run);
+    if (!files.length) { setRun(run, { base_sha: sha }); return merge(run); }
+    const head = await G.git(run.worktree, 'rev-parse', 'HEAD'), n = db.tasks(run.id).filter((t) => t.key.startsWith('choque')).length;
+    db.insert('tasks', { run_id: run.id, key: `choque${n + 1}`, title: 'Juntar tus cambios con los de este trabajo', kind: 'write', provider: 'codex', model: '', effort: 'medium', subagents: false, needs_review: true, depends_on: [], connections: [], status: 'pending', base_sha: head, reason: 'El proyecto cambió mientras las IAs trabajaban.',
+      instructions: `Al traer los cambios del proyecto a esta copia, git no ha sabido juntar estos archivos:\n${files.map((f) => `- ${f}`).join('\n')}\n\nQuita las marcas <<<<<<<, ======= y >>>>>>> dejando lo que hace falta de las dos versiones: HEAD es el trabajo de las IAs y la otra es lo que hay ahora en el proyecto. No descartes ninguna sin motivo. Pasa después las pruebas del proyecto y di en el resumen qué has conservado de cada una.` });
+    setRun(run, { base_sha: sha, trouble: null, error: null });
+    say(project.id, 'system', `Tu proyecto y este trabajo han cambiado ${files.length === 1 ? 'el mismo archivo' : `los mismos ${files.length} archivos`}. Una IA está juntando las dos versiones. Cuando acabe, revísalo e integra.`, { run_id: run.id });
+    void work(run);
+  }
+
   const contexts = (projectId) => db.all("SELECT * FROM messages WHERE project_id=? AND json_extract(meta,'$.context')=1 AND json_extract(meta,'$.use')=1 ORDER BY id DESC", projectId);
 
   async function team(project) {
@@ -227,9 +253,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const ctx = { project, role: 'coordinar', signal: ctl.signal };
       const record = db.record();
       const { json } = await call(lead, {
-        cwd, mode: 'read', schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
+        cwd, mode: 'read', look: G.viewEnv(cwd), schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
         model: lead === project.settings.coordinator ? project.settings.coordinatorModel : undefined,
-        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, context: contexts(projectId)[0]?.text, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}): ${clip(r.summary, 300)}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
+        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, context: contexts(projectId)[0]?.text, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
       }, ctx);
       for (const m of (json.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), lead);
       if (json.action === 'parar' || json.action === 'reanudar') {
@@ -240,6 +266,13 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
         if (json.action === 'reanudar' && held) void work(held);
         return;
       }
+      if (json.action === 'integrar' || json.action === 'resolver') {
+        const done = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", projectId);
+        say(projectId, lead, json.reply);
+        // Tu carpeta solo cambia si lo has pedido tú con esas palabras o ya lo habías intentado.
+        if (done && (done.trouble || /integr|merge|fusion|incorpor|junta/i.test(text))) await locked(projectId, () => (json.action === 'resolver' && done.trouble === 'choque' ? solve(done) : merge(done))).catch(() => {});
+        return;
+      }
       if (!json.has_plan) return say(projectId, lead, json.reply);
       let plan = normalizePlan(json.plan, project, squad);
       say(projectId, lead, json.reply);
@@ -247,7 +280,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       if (project.settings.secondOpinion && plan.tasks.length > 1 && free(second)) {
         stage('opinar');
         try {
-          const r = await call(second, { cwd, mode: 'read', schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record }) }, { ...ctx, role: 'segunda opinión' });
+          const r = await call(second, { cwd, mode: 'read', look: G.viewEnv(cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record }) }, { ...ctx, role: 'segunda opinión' });
           if (r.json.changed) plan = normalizePlan(r.json.plan, project, squad);
           say(projectId, second, r.json.comment);
         } catch (e) {
@@ -282,7 +315,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const { id, reason } = await available(preferred, project);
     const diff = await G.git(run.worktree, 'diff', sha, 'HEAD');
     const { json } = await call(id, {
-      cwd: run.worktree, mode: 'read', schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
+      cwd: run.worktree, mode: 'read', test: true, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
       prompt: `${P.reviewPrompt({ task, sha })}\n${clip(diff, 120_000)}`,
     }, { project, run, task, role: 'revisar', signal });
     // Sin la otra IA revisa la misma que lo hizo: se guarda para avisar antes de integrar.
@@ -310,9 +343,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
     const extra = await G.extras(project.path, run.worktree);
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
+    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const ask = (half = resumed, notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: half && { sha, notes } }) });
+    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: half && { sha, notes } }) });
     let r;
     try { r = await call(task.provider, ask(), ctx); } catch (e) {
       const alt = other(task.provider);
@@ -360,14 +393,19 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     let project = db.project(run.project_id);
     const ctl = new AbortController();
     active.set(run.id, ctl);
-    let saved = null;
+    let saved = null, n = null, counted = 0;
     setRun(run, { status: 'running', error: null });
     try {
       for (;;) {
         project = db.project(run.project_id);
         const tasks = db.tasks(run.id);
         const done = new Set(tasks.filter((t) => t.status === 'done').map((t) => t.key));
-        if (done.size === tasks.length) break;
+        if (done.size === tasks.length) {
+          // Mientras se cuenta puede sumarse otro plan: se vuelve a mirar antes de darlo por terminado.
+          if (counted === tasks.length) break;
+          counted = tasks.length; n = await G.tally(run).catch(() => null);
+          continue;
+        }
         const ready = tasks.filter((t) => t.status !== 'done' && t.depends_on.every((k) => done.has(k)));
         // Las de lectura van a la vez; las que escriben, de una en una para no pisarse.
         const reads = ready.filter((t) => t.kind !== 'write').slice(0, 3);
@@ -390,7 +428,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       const tasks = db.tasks(run.id);
       const open = tasks.filter((t) => t.review && !t.review.approved).length;
       const self = tasks.filter((t) => t.review?.by === t.provider).length;
-      say(project.id, 'system', `«${run.title}» está terminado.${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
+      const files = (k, w) => (k ? [`${k} de ${w}`] : []);
+      const what = !n ? '' : !n.all ? ' No ha cambiado ningún archivo.' : ` Ha cambiado ${n.all} ${n.all === 1 ? 'archivo' : 'archivos'}: ${[...files(n.code, 'código'), ...files(n.tests, 'pruebas'), ...files(n.rest, 'datos, imágenes o documentos')].join(', ')}.`;
+      say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
       const kept = saved == null ? '' : saved ? ` El progreso está guardado (${saved} ${saved === 1 ? 'archivo' : 'archivos'}): al reanudar sigue donde estaba.` : ' Aún no había cambios en los archivos. Puedes reanudarlo cuando quieras.';
@@ -451,7 +491,7 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
         const ready = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", project.id);
         if (ready) {
           // Continúa sobre el resultado que aún no se ha integrado.
-          db.update('runs', ready.id, { status: 'continued' });
+          db.update('runs', ready.id, { status: 'continued', trouble: null, error: null });
           setRun(run, { branch: ready.branch, base: ready.base, base_sha: ready.base_sha, worktree: ready.worktree });
         } else {
           const branch = `aip/${run.id}-${run.created_at.toString(36)}`;
@@ -478,14 +518,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     },
     merge: (id) => {
       const run = need(id, 'ready');
-      return locked(run.project_id, async () => {
-        const project = db.project(run.project_id);
-        const kept = await G.mergeRun(project.path, run);
-        setRun(run, { status: 'merged' });
-        say(project.id, 'system', `«${run.title}» ya está integrado en la rama ${run.base}.${kept ? ` ${kept.count === 1 ? 'El archivo pesado que ha cambiado está guardado como era' : `Los ${kept.count} archivos pesados que han cambiado están guardados como eran`} en ${kept.dir}` : ''}`, { run_id: run.id });
-        await G.removeWorktree(project.path, run).catch((e) => say(project.id, 'system', `Integrado, pero no he podido borrar la copia de trabajo: ${e.message}`));
-      });
+      return locked(run.project_id, () => merge(run));
     },
+    solve: (id) => { const run = need(id, 'ready'); return locked(run.project_id, () => solve(run)); },
     discard: (id) => {
       const run = need(id, 'ready', 'paused');
       return locked(run.project_id, async () => {
