@@ -21,7 +21,7 @@ export const helps = (t) => t.provider !== 'local' && (!!t.subagents || ['high',
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
-export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover, onFree = () => {} }) {
+export function createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs = 45_000, connections = discover, helper = null, onFree = () => {} }) {
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
   const blockedReason = async (id, project, maxAge) => (project?.settings.allow?.[id] === false ? `${NAMES[id]} no tiene permiso para ver este proyecto` : quota.blockedReason(id, project, maxAge));
   const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
@@ -90,7 +90,8 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
       try { models = await modelsOf(p.id, project); } catch (e) { blocked = e.message; }
       if (p.id === 'local' && !models.length) return null;
       blocked = (project.settings.allow?.[p.id] === false ? await blockedReason(p.id, project) : blocked) ?? await blockedReason(p.id, project);
-      return { id: p.id, models, blocked };
+      const room = blocked ? null : await quota.room(p.id, project);
+      return { id: p.id, models, blocked, left: room?.left ?? null, usage: room?.text };
     }))).filter(Boolean);
   }
 
@@ -231,13 +232,20 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     return { cwd, copy, hints, history, record: db.record(), context: contexts(projectId)[0]?.text,
       runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') };
   }
+  /** Si una sola IA lo programa todo teniendo la otra margen de sobra, dice cuál se queda sin construir. */
+  function idle(plan, squad) {
+    const writes = plan.tasks.filter((t) => t.kind === 'write');
+    if (writes.length < 3 || new Set(writes.map((t) => t.provider)).size > 1) return null;
+    const free = squad.find((t) => t.id === other(writes[0].provider));
+    return free && !free.blocked && free.left >= 5 ? free.id : null;
+  }
   /** La otra IA repasa el plan antes de que empiece. */
   async function opinion(plan, { project, lead, text, b, squad, free, ctx, stage }) {
     const second = other(lead);
     if (!project.settings.secondOpinion || plan.tasks.length < 2 || !free(second)) return plan;
     stage('opinar');
     try {
-      const { json } = await call(second, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record }) }, { ...ctx, role: 'segunda opinión' });
+      const { json } = await call(second, { cwd: b.cwd, mode: 'read', look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
       const better = json.changed ? normalizePlan(json.plan, project, squad) : plan;
       say(project.id, second, json.comment);
       return better;
@@ -438,7 +446,18 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     return { ...json, by: id, ...(id === task.provider ? { self: reason } : {}) };
   }
 
+  /** Una ayudante gratis para las cosas pequeñas de cada tarea, si hay una IA local en marcha. */
+  async function assistant(run, task, project, signal) {
+    if (!helper || task.provider === 'local' || !(await modelsOf('local', project).catch(() => [])).length) return null;
+    const local = providers.local;
+    return helper.start({ cwd: run.worktree, room: async () => (await local.room?.()) ?? 30_000,
+      ask: (prompt) => call('local', { cwd: run.worktree, mode: 'read', prompt, writeMs: 120_000 }, { project, run, task: { id: task.id }, role: 'ayudar', signal }) });
+  }
   async function execute(run, task, project, signal) {
+    const aide = await assistant(run, task, project, signal);
+    try { return await perform(run, task, project, signal, aide); } finally { aide?.close(); }
+  }
+  async function perform(run, task, project, signal, aide) {
     const pick = await available(task.provider, project);
     if (pick.reason) {
       say(project.id, 'system', `${pick.reason}. «${task.title}» pasa a ${NAMES[pick.id]}.`);
@@ -459,9 +478,9 @@ export function createOrchestrator({ db, providers, quota, accounts, emit, home,
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
     const extra = await G.extras(project.path, run.worktree);
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
+    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: aide ? [...links, aide.def] : links, readAlso: extra ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: half && { sha, notes } }) });
+    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, aide: !!aide, resumed: half && { sha, notes } }) });
     let r;
     try { r = await call(task.provider, ask(), ctx); } catch (e) {
       const alt = other(task.provider);

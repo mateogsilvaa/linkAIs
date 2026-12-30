@@ -29,7 +29,7 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🧭 **You approve the plan.** Every task says which AI does it, with which model and why. Swipe a task to give it to the other one.
 - 🔍 **They review each other.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs tells you there was no cross-review.
 - 🧪 **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
-- 🔋 **Your quota lasts.** It reads the real usage of both plans and stops at the cap you set. Tasks move to the other AI, or the job pauses.
+- 🔋 **Your quota lasts.** It reads the real usage of both plans, gives more work to the AI with more room and stops at the cap you set. Tasks move to the other AI, or the job pauses.
 - 🛠️ **They can really work.** They run tests and programs and read the git history, as in Claude Code and Codex.
 - ⚡ **It goes in parallel.** Research runs side by side and big tasks are split between subagents. If you ask for something else halfway, it joins the job in progress.
 - 🎯 **Give them a goal and leave.** They plan, work, check what is missing and go again until it is done, your quota limit is reached or they need you. Your folder waits for you.
@@ -42,7 +42,7 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
 - 📁 **Any folder works.** Git repositories and plain folders, large files included.
 - 🧠 **It learns.** It remembers your decisions and which AI gets each kind of task right.
-- 💻 **Local AIs, if you want them.** Open [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) and LinkAIs finds your models. Chat with them for free, or ask them for a Markdown brief that Claude and Codex will read. They also search your code and tidy up your requests.
+- 💻 **Local AIs, if you want them.** Open [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) and LinkAIs finds your models. Chat with them for free, or ask them for a Markdown brief that Claude and Codex will read. Claude and Codex hand them small chores while they work, such as summing up a long log, to save quota. They also search your code and tidy up your requests.
 
 <table>
 <tr>

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
 import { openDb } from './db.js';
 import { createQuota } from './quota.js';
+import { createHelper } from './helper.js';
 import { createOrchestrator } from './orchestrator.js';
 import { randomUUID } from 'node:crypto';
 import { prepareRepo, isRepoRoot, useApart, left, locked } from './git.js';
@@ -61,7 +62,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const quota = createQuota({ db, providers, accounts });
   const voice = createVoice({ home, emit, ...voiceOpts });
   providers.local.configure?.(db.kv('local'));
-  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections, onFree: (id) => next(id) });
+  const helper = createHelper({ address: () => `http://127.0.0.1:${server.address().port}` });
+  const orch = createOrchestrator({ db, providers, quota, accounts, emit, home, pollMs, connections, helper, onFree: (id) => next(id) });
   let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
   const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
@@ -312,6 +314,15 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       if (/^\/api\/(remote|tour|accounts|voice\/install|connections)|\/locked$/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
+    // Lo que Claude y Codex piden a la IA local mientras hacen una tarea. Nunca desde fuera.
+    if (url.pathname.startsWith('/mcp/')) {
+      if (away) return fail(404, 'No existe');
+      if (req.method !== 'POST') return fail(405, 'No se admite');
+      try {
+        const r = await helper.handle(url.pathname.slice(5), await bodyOf(req));
+        return r === undefined ? fail(404, 'No existe') : r ? reply(200, JSON.stringify(r)) : reply(202, '');
+      } catch (e) { return fail(Number.isInteger(e.code) ? e.code : 400, e.message); }
+    }
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(`data: ${JSON.stringify({ type: 'version', v: version() })}\n\n`);

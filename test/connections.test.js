@@ -51,6 +51,33 @@ test('lee las conexiones de los dos programas y no pone claves en la línea de c
   assert.equal(claudeConfig(defs).mcpServers.a.env.K, 'SECRETO');
 });
 
+test('Claude y Codex pueden pedir cosas pequeñas a la IA local, solo mientras dura la tarea', async (t) => {
+  let url, asked, first, leaked, gone;
+  const rpc = async (method, params) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }); return r.ok ? (await r.json()).result : r.status; };
+  const pedir = (args) => rpc('tools/call', { name: 'pedir', arguments: args });
+  const x = await setup(t, {
+    local: { models: async () => [{ id: 'q', isDefault: true, efforts: [] }], room: async () => 3000, run: async (o) => { asked = o.prompt; return { text: 'resumen', usage: { model: 'q', fresh: 7, cached: 0, output: 3 } }; } },
+    onWrite: async (o) => {
+      if (o.mode !== 'write') return;
+      url = o.connections.find((c) => c.name === 'ia_local').url;
+      assert.match(o.prompt, /«pedir»/);
+      fs.writeFileSync(path.join(o.cwd, 'a.txt'), 'x'); fs.writeFileSync(path.join(o.cwd, '.env'), 'CLAVE=1');
+      fs.writeFileSync(path.join(o.cwd, 'largo.log'), `INICIO${'.'.repeat(9000)}FIN`);
+      assert.equal((await rpc('tools/list')).tools[0].name, 'pedir');
+      first = await pedir({ encargo: 'Resume', archivos: ['largo.log', 'no-existe.txt'] });
+      leaked = await pedir({ encargo: 'Lee', archivos: ['.env', '../../fuera.txt'] });
+      fs.rmSync(path.join(o.cwd, '.env'));
+    },
+  });
+  const run = await x.plan();
+  await x.api('POST', `/api/runs/${run.id}/approve`); await x.reach('ready');
+  assert.match(first.content[0].text, /^resumen[\s\S]*principio y el final de: largo\.log[\s\S]*no-existe\.txt/);
+  assert.match(asked, /INICIO[\s\S]*FIN/); assert.ok(asked.length < 3000);
+  assert.ok(leaked.isError, 'ni secretos ni nada de fuera');
+  gone = await rpc('tools/list'); assert.equal(gone, 404);
+  assert.ok((await x.state()).usage.some((u) => u.provider === 'local' && u.role === 'ayudar'));
+});
+
 test('privacidad: una IA sin permiso no recibe nada del proyecto', async (t) => {
   const x = await setup(t, { tasks: [T(), T({ key: 't2', kind: 'research', provider: 'claude' })] });
   await x.api('PUT', `/api/projects/${x.id}/settings`, { ...SAVE, allow: { claude: false, codex: true } });

@@ -56,13 +56,13 @@ Tu carpeta queda como estaba, el motivo se escribe en la conversación (así tam
 
 | IA | Uso | Puede modificar archivos |
 |---|---|---|
-| Claude (`opus`, `sonnet`, `haiku`) | Planificar, decisiones delicadas, interfaz y revisión | Sí, en la copia de trabajo |
-| Codex (los modelos que ofrezca tu cuenta) | La mayor parte de la programación | Sí, dentro de su sandbox |
-| `qwen3.5:9b` | Tareas de lectura, y contestar cuando no hay cuota | No |
+| Claude (`opus`, `sonnet`, `haiku`) | Planificar, programar y revisar. Sobre todo interfaz, arquitectura y lógica delicada | Sí, en la copia de trabajo |
+| Codex (los modelos que ofrezca tu cuenta) | Programar y revisar. Sobre todo cambios grandes, datos, rendimiento y pruebas | Sí, dentro de su sandbox |
+| `qwen3.5:9b` | Tareas de lectura, cosas pequeñas que le piden Claude y Codex, y contestar cuando no hay cuota | No |
 | `qwen3.5:4b` | Mejorar el texto de tus peticiones. Se carga mientras escribes | No |
 | `qwen3-embedding:0.6b` | Buscar archivos relacionados | No |
 
-El coordinador decide con estas reglas y con los resultados reales de todos tus proyectos: aprobaciones a la primera, tiempo y tokens de cada IA.
+Las dos construyen y cada una revisa lo de la otra. El coordinador ve cuánto margen le queda a cada una hasta tu tope y da más trabajo a la que tenga más. Si un plan de tres o más cambios deja a una sin programar y le quedan al menos 5 puntos, se le pide a la segunda opinión que lo reparta. Decide con estas reglas y con los resultados reales de todos tus proyectos: aprobaciones a la primera, tiempo y tokens de cada IA.
 
 ## Topes de uso
 
@@ -128,6 +128,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/voice.js` | Dictado: descarga comprobada de whisper.cpp y transcripción |
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
+| `src/helper.js` | La IA local como herramienta de Claude y Codex: una dirección por tarea, que caduca al acabar. Solo lee archivos de texto de la copia de trabajo, nunca `.env` |
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
 | `src/windows.js` | Recuperar archivos que Windows no deja leer |
 | `src/search.js` | Búsqueda por significado en el código |

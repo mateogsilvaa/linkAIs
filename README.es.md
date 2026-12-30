@@ -29,7 +29,7 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 🧭 **Tú apruebas el plan.** Cada tarea dice qué IA la hace, con qué modelo y por qué. Desliza una para pasarla a la otra.
 - 🔍 **Se revisan entre ellas.** Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
 - 🧪 **Trabajan en una copia.** Ves cada línea que cambia, y la integras, la descartas o pides más.
-- 🔋 **La cuota te dura.** Lee el uso real de los dos planes y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
+- 🔋 **La cuota te dura.** Lee el uso real de los dos planes, da más trabajo a la IA con más margen y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
 - 🛠️ **Trabajan de verdad.** Ejecutan pruebas y programas y consultan el historial de git, como en Claude Code y Codex.
 - ⚡ **Trabaja en paralelo.** Las investigaciones van a la vez y las tareas grandes se reparten entre subagentes. Si pides algo más a mitad, se suma al trabajo en marcha.
 - 🎯 **Dales un objetivo y vete.** Planifican, trabajan, comprueban qué falta y vuelven a empezar hasta conseguirlo, llegar a tu tope de cuota o necesitarte. Tu carpeta te espera.
@@ -42,7 +42,7 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 - 📱 **Síguelo desde el móvil.** Tu ordenador es el servidor. Lo que escribas con él apagado se envía cuando vuelve.
 - 📁 **Vale cualquier carpeta.** Repositorios de git y carpetas normales, también con archivos pesados.
 - 🧠 **Aprende.** Recuerda lo que decides y qué IA acierta en cada tipo de tarea.
-- 💻 **IAs locales, si quieres.** Abre [LM Studio](https://lmstudio.ai) u [Ollama](https://ollama.com) y LinkAIs encuentra tus modelos. Habla con ellos gratis, o pídeles un contexto en Markdown que leerán Claude y Codex. También buscan en tu código y ordenan lo que pides.
+- 💻 **IAs locales, si quieres.** Abre [LM Studio](https://lmstudio.ai) u [Ollama](https://ollama.com) y LinkAIs encuentra tus modelos. Habla con ellos gratis, o pídeles un contexto en Markdown que leerán Claude y Codex. Claude y Codex les pasan las cosas pequeñas mientras trabajan, como resumir un registro largo, para no gastar cuota. También buscan en tu código y ordenan lo que pides.
 
 <table>
 <tr>

@@ -52,6 +52,20 @@ test('no parar: da vueltas, lo confirma la otra IA y no toca tu carpeta', async 
   assert.equal(txt(x), 0);
 });
 
+test('el reparto cuenta con las dos IAs y con la cuota que les queda', async (t) => {
+  const all = ['t1', 't2', 't3'].map((key) => T({ key, title: key }));
+  const x = await setup(t, { tasks: all, pct: { claude: 42, codex: 19 } });
+  await x.plan();
+  const plan = x.calls.find((c) => c.schema?.properties.has_plan).prompt;
+  assert.match(plan, /claude \[margen hasta su tope: 38 puntos \(semana\)\]/);
+  assert.match(plan, /codex \[margen hasta su tope: 61 puntos \(semana\)\]/);
+  const second = (y) => y.calls.find((c) => c.schema?.properties.changed).prompt;
+  assert.match(second(x), /no da a "claude" ninguna tarea "write"/);
+  const y = await setup(t, { tasks: all, pct: { claude: 77, codex: 19 } });
+  await y.plan();
+  assert.doesNotMatch(second(y), /ninguna tarea "write", y tiene margen/, 'sin margen no se le carga trabajo');
+});
+
 test('sin pulsar nada, el aviso de «Copiando…» termina', async (t) => {
   const x = await setup(t);
   const stop = new AbortController(); t.after(() => stop.abort());

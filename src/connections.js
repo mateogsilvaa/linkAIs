@@ -143,6 +143,7 @@ export function codexConfig(defs) {
       Object.assign(env, d.env);
       if (Object.keys(d.env).length) set(d, 'env_vars', list(Object.keys(d.env)));
     }
+    if (d.timeout) set(d, 'tool_timeout_sec', d.timeout);
     // El permiso lo has dado tú al aprobar un plan que nombra esta conexión.
     set(d, 'default_tools_approval_mode', '"approve"');
   });

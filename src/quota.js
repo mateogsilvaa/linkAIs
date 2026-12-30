@@ -38,8 +38,18 @@ export function createQuota({ db, providers, accounts, now = Date.now }) {
     if (cap && db.weekTokens(project.id, id) >= cap) return `${name} ha llegado al tope semanal de este proyecto`;
     return null;
   }
+  /** Lo que queda hasta tus topes, en puntos, para que el reparto lo tenga en cuenta. */
+  async function room(id, project) {
+    if (id === 'local') return null;
+    try {
+      const c = await read(accounts.of(project, id)), lim = db.limits()[id];
+      const ws = (c?.data?.windows ?? []).filter((w) => lim[w.id] != null).map((w) => ({ label: w.label.toLowerCase(), left: Math.max(0, Math.round(lim[w.id] - (w.resetsAt && w.resetsAt < now() ? 0 : w.pct))) }));
+      return ws.length ? { left: Math.min(...ws.map((w) => w.left)), text: `margen hasta su tope: ${ws.map((w) => `${w.left} puntos (${w.label})`).join(', ')}` } : null;
+    } catch { return null; }
+  }
   return {
     blockedReason,
+    room,
     forget: (a) => { delete cache[keyOf(a)]; },
     /** Todas las cuentas. Las que no usa este proyecto se leen con menos frecuencia: cada lectura abre un programa. */
     async snapshot(maxAge, project) {
