@@ -13,10 +13,12 @@ import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
 import { discover, publicView } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
+import { fingerprint, loads, supervise, watch, RESTART } from './update.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const version = fingerprint(PUBLIC);
 const int = (v, min, max, name) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name}: pon un número entre ${min} y ${max}.`);
@@ -42,7 +44,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
   const quota = createQuota({ db, providers });
   const orch = createOrchestrator({ db, providers, quota, emit, home, pollMs, connections });
-  let closing = false;
+  let closing = false, working = 0; // peticiones que cambian algo y siguen en marcha
   // El móvil necesita notar que el ordenador sigue ahí.
   const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
   beat.unref();
@@ -55,6 +57,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     const [m] = db.waiting(id);
     if (m) { db.taken(m.id); chat(id, m.text); }
   };
+  /** El estado del acceso desde fuera, con los móviles que tienen LinkAIs abierto ahora. */
+  const phones = async () => { const s = await remote.status(), on = new Set(clients.values()); return { ...s, devices: s.devices.map((d) => ({ ...d, online: on.has(d.id) })) }; };
   const mustProject = (id) => db.project(Number(id)) ?? (() => { throw new Error('Ese proyecto no existe.'); })();
 
   // Consumo de los últimos 7 días naturales, de un proyecto o de todos.
@@ -143,11 +147,11 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: !!db.kv('tour') }),
     'POST /api/tour': () => { db.setKv('tour', true); return {}; },
-    'GET /api/remote': () => remote.status(),
-    'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await remote.status() }),
-    'POST /api/remote/off': async () => { await remote.disable(); return remote.status(); },
-    'POST /api/remote/code': () => { remote.newCode(); return remote.status(); },
-    'POST /api/remote/forget': (_, b) => { remote.revoke(String(b.id)); return remote.status(); },
+    'GET /api/remote': () => phones(),
+    'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await phones() }),
+    'POST /api/remote/off': async () => { await remote.disable(); return phones(); },
+    'POST /api/remote/code': () => { remote.newCode(); return phones(); },
+    'POST /api/remote/forget': (_, b) => { remote.revoke(String(b.id)); return phones(); },
     'POST /api/remote/autostart': async (_, b) => { await remote.setAutostart(b.on === true); return remote.status(); },
     'GET /api/projects/:id/connections': async (id) => (await connections(mustProject(id).path)).map(publicView),
     'GET /api/record': () => db.record(),
@@ -239,23 +243,28 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
 
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(': ok\n\n');
+      res.write(`data: ${JSON.stringify({ type: 'version', v: version() })}\n\n`);
       clients.set(res, phone?.id ?? null);
-      req.on('close', () => clients.delete(res));
+      if (phone) emit({ type: 'phones' });
+      req.on('close', () => { clients.delete(res); if (phone) emit({ type: 'phones' }); });
       return;
     }
     if (!url.pathname.startsWith('/api/')) {
       const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.basename(url.pathname));
       if (req.method !== 'GET' || !fs.existsSync(file)) return fail(404, 'No existe');
+      // La página lleva su versión para saber cuándo hay otra.
+      if (path.basename(file) === 'index.html') return reply(200, fs.readFileSync(file, 'utf8').replace('<html ', `<html data-v="${version()}" `), TYPES['.html']);
       return reply(200, fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
     }
+    const change = req.method === 'GET' ? 0 : 1;
+    working += change;
     try {
       const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
       const body = req.method === 'GET' ? {} : await bodyOf(req);
       reply(200, JSON.stringify(await routes[key](m?.[2], body)));
-    } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); }
+    } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };
   const server = http.createServer(handler(false));
   // Otra puerta, solo para lo que llega del móvil: así nada de fuera puede pasar por este ordenador.
@@ -273,15 +282,32 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const remote = createRemote({ db, listen: far.open, close: far.close, exe: path.join(ROOT, 'LinkAIs.exe'), ...system,
     onRevoke: (id) => { for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
   for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
-  return { server, db, orch, quota, remote };
+  /** Nadie está esperando nada: se puede reiniciar. */
+  const idle = () => !db.get("SELECT 1 FROM runs WHERE status='running'") && !working && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting);
+  return { server, db, orch, quota, remote, emit, idle };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { server, orch, remote } = createApp();
+const MAIN = fileURLToPath(import.meta.url);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && !process.argv.includes('--motor')) supervise(MAIN);
+else if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const { server, orch, remote, emit, idle } = createApp();
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
   server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
   remote.start().catch((e) => console.error(`Acceso desde el móvil: ${e.message}`));
   const bye = () => { orch.shutdown(); setTimeout(() => process.exit(0), 1500); };
+  process.on('disconnect', bye);
+  let trying = false;
+  watch({ screen: version, engine: fingerprint(path.dirname(MAIN)), onScreen: (v) => emit({ type: 'version', v }),
+    async onEngine(seen) {
+      if (trying || !idle()) return;
+      trying = true;
+      const good = await loads(MAIN);
+      trying = false;
+      if (!good) return seen();
+      if (!idle()) return;
+      emit({ type: 'restart' });
+      orch.shutdown(); setTimeout(() => process.exit(RESTART), 600);
+    } });
   process.on('SIGINT', bye);
   process.on('SIGTERM', bye);
 }

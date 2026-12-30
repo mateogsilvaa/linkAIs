@@ -48,7 +48,7 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
       h('div', { class: 'addr', key: 'a' }, h('code', {}, info.url), h('button', { type: 'button', class: 'round small', 'aria-label': 'Copiar el enlace', title: 'Copiar el enlace', onclick: async (e) => { const ic = e.currentTarget.firstChild; await navigator.clipboard.writeText(info.url); ic.setAttribute('name', 'check'); setTimeout(() => ic.setAttribute('name', 'jobs'), 1600); } }, icon('jobs'))),
       h('p', { class: 'mute', key: 'same' }, 'La dirección es siempre la misma. Si apagas el ordenador, el móvil guarda lo que escribas y lo envía cuando vuelvas a abrir LinkAIs.'),
       info.autostart !== null && h('label', { class: 'switch', key: 'auto' }, h('span', {}, 'Abrir LinkAIs al encender el ordenador', h('small', {}, 'Se abre minimizado cuando entras en Windows, y así el móvil vuelve a conectarse.')), h('input', { type: 'checkbox', checked: info.autostart, onchange: (e) => act('auto', '/api/remote/autostart', { on: e.target.checked })() })),
-      info.devices.length > 0 && h('ul', { class: 'mem', key: 'dev', 'aria-label': 'Móviles vinculados' }, info.devices.map((d) => h('li', { key: d.id }, h('span', {}, d.name, h('small', {}, ` · visto ${ago(d.seen)}`)), h('button', { type: 'button', class: 'round small', 'aria-label': `Desvincular ${d.name}`, title: 'Desvincular', onclick: act('forget', '/api/remote/forget', { id: d.id }) }, icon('trash'))))),
+      info.devices.length > 0 && h('ul', { class: 'mem', key: 'dev', 'aria-label': 'Móviles vinculados' }, info.devices.map((d) => h('li', { key: d.id }, h('span', {}, d.name, h('small', {}, d.online ? ' · conectado ahora' : ` · visto ${ago(d.seen)}`)), h('button', { type: 'button', class: 'round small', 'aria-label': `Desvincular ${d.name}`, title: 'Desvincular', onclick: act('forget', '/api/remote/forget', { id: d.id }) }, icon('trash'))))),
       h('div', { class: 'btns', key: 'b' }, h('button', { type: 'button', class: 'btn', key: 'ok', onclick: closeDialog }, icon('check'), h('span', {}, 'Listo')), button('off', 'Desactivar', 'close', act('off', '/api/remote/off'), 'quiet danger'))];
   }
   const again = async () => { working = 'again'; draw(); await load(); working = null; draw(); };
@@ -65,8 +65,21 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     if (info?.on && !(info.code && info.until > Date.now())) await act('code', '/api/remote/code')();
     else load();
   }
-  /** Se ofrece al empezar cada conversación. */
-  const offer = () => (AWAY || !S.data ? null : h('section', { class: 'offer', key: 'offer' }, icon('phone'), h('div', {}, h('h3', {}, info?.on ? 'Ábrelo también en el móvil' : '¿Quieres seguirlo desde el móvil?'),
+  /** Con un móvil ya vinculado basta una burbuja: verde si tiene LinkAIs abierto ahora. */
+  function bubble() {
+    let el = document.getElementById('phones');
+    const on = !AWAY && info?.on && info.devices.length > 0;
+    document.body.classList.toggle('has-phones', !!on);
+    if (!on) return el?.remove();
+    if (!el) { el = h('button', { id: 'phones', class: 'glass', onclick: open }); document.getElementById('stage').append(el); }
+    const live = info.devices.filter((d) => d.online), last = [...info.devices].sort((a, b) => b.seen - a.seen)[0];
+    const state = !info.working ? 'bad' : live.length ? 'on' : '';
+    const text = !info.working ? 'Sin conexión con el móvil' : live.length > 1 ? `${live.length} móviles conectados` : live.length ? `${live[0].name} conectado` : `${last.name}, visto ${ago(last.seen)}`;
+    el.className = `glass ${state}`; el.setAttribute('aria-label', `${text}. Ver el acceso desde el móvil`);
+    morphKids(el, [icon('phone'), h('span', { class: 'said' }, h('span', {}, text)), h('i', { class: 'led' })]);
+  }
+  /** Se ofrece al empezar cada conversación mientras no haya ningún móvil. */
+  const offer = () => (AWAY || !S.data || info?.devices.length ? null : h('section', { class: 'offer', key: 'offer' }, icon('phone'), h('div', {}, h('h3', {}, info?.on ? 'Ábrelo también en el móvil' : '¿Quieres seguirlo desde el móvil?'),
     h('p', { class: 'mute' }, info?.on ? `Está en ${info.url.slice(8)}, como siempre.` : 'Tu ordenador hace de servidor y te da un enlace para conectarte desde donde estés.')),
   h('button', { class: 'btn quiet', onclick: open }, h('span', {}, info?.on ? 'Ver el enlace' : 'Conectar el móvil'))));
 
@@ -133,5 +146,5 @@ export function createPhone({ S, api, toast, store, dialog, closeDialog, render,
     render(true);
     return flush();
   }
-  return { open, load, offer, ready, askCode, install, suggestInstall, installed, pending, flush, queue };
+  return { open, load, offer, bubble, ready, askCode, install, suggestInstall, installed, pending, flush, queue };
 }

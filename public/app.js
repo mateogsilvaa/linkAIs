@@ -69,6 +69,12 @@ function ring(value, limit, id) {
     limit != null && h('line', { class: 'tick', x1: 18, y1: 0.5, x2: 18, y2: 5.5, style: { transform: `rotate(${limit * 3.6}deg)` } }));
 }
 
+/** En el móvil, el icono de Consumo es la propia cuota: Claude por fuera y Codex por dentro. */
+function duo() {
+  const arc = (id, r) => { const w = tightest(id), c = 2 * Math.PI * r; return [h('circle', { class: 'track', cx: 13, cy: 13, r }), h('circle', { class: `val ${id}`, cx: 13, cy: 13, r, style: { 'stroke-dasharray': `${c}px`, 'stroke-dashoffset': `${c * (1 - (w ? Math.min(100, flipPct(w.pct)) : 0) / 100)}px` } })]; };
+  return h('svg', { viewBox: '0 0 26 26', class: 'duo', 'aria-hidden': 'true' }, arc('claude', 11), arc('codex', 6));
+}
+
 const told = {};
 function tell(k, v) { if (window.ipc && told[k] !== v) { told[k] = v; window.ipc.postMessage(`${k}:${v}`); } }
 
@@ -89,7 +95,7 @@ function renderNav() {
   morph($('tabs'), h('div', { id: 'tabs', role: 'tablist', 'aria-label': 'Secciones del proyecto', hidden: !S.id, style: { '--on': on, '--n': TABS.length },
     onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { go({ tab: TABS[(on + d + TABS.length) % TABS.length][0] }); $('tabs').querySelector('[aria-selected=true]').focus(); } } },
   h('span', { class: 'pill', key: 'pill' }),
-  TABS.map(([t, label]) => h('button', { role: 'tab', key: t, 'aria-selected': String(t === S.tab), 'aria-controls': `v-${t}`, tabindex: t === S.tab ? 0 : -1, onclick: () => go({ tab: t }) }, icon(t), h('span', {}, label)))));
+  TABS.map(([t, label]) => h('button', { role: 'tab', key: t, 'aria-selected': String(t === S.tab), 'aria-controls': `v-${t}`, tabindex: t === S.tab ? 0 : -1, onclick: () => go({ tab: t }) }, icon(t), t === 'usage' && duo(), h('span', {}, label)))));
   morphKids($('tools'), [
     h('div', { class: 'gauges', key: 'g' }, ['claude', 'codex'].map((id) => {
       const w = tightest(id);
@@ -98,10 +104,11 @@ function renderNav() {
         h('span', {}, h('small', {}, `${NAMES[id]} · ${showLeft() ? 'queda' : 'gastado'}`), S.quota ? (w ? roll(asShown(w.pct), ' %') : h('b', {}, 'sin datos')) : sk('40px', '15px')));
     })),
     h('button', { class: 'round wide-only', key: 'find', 'aria-label': 'Buscar y ejecutar (Ctrl K)', title: 'Buscar y ejecutar (Ctrl K)', onclick: palette }, icon('search')),
-    h('button', { class: `round sun ${isDark() ? 'dark' : ''}`, key: 'theme', 'aria-label': isDark() ? 'Usar tema claro' : 'Usar tema oscuro', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); setTheme(isDark() ? 'light' : 'dark', r.left + r.width / 2, r.top + r.height / 2); } },
-      h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { class: 'disc', d: isDark() ? MOON : SUN, style: { d: `path("${isDark() ? MOON : SUN}")` } }), h('g', {}, Array.from({ length: 8 }, (_, i) => h('line', { x1: 12, y1: 2, x2: 12, y2: 4, transform: `rotate(${i * 45} 12 12)` }))))),
+    sun(),
   ]);
 }
+const sun = () => h('button', { class: `round sun ${isDark() ? 'dark' : ''}`, key: 'theme', 'aria-label': isDark() ? 'Usar tema claro' : 'Usar tema oscuro', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); setTheme(isDark() ? 'light' : 'dark', r.left + r.width / 2, r.top + r.height / 2); } },
+      h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { class: 'disc', d: isDark() ? MOON : SUN, style: { d: `path("${isDark() ? MOON : SUN}")` } }), h('g', {}, Array.from({ length: 8 }, (_, i) => h('line', { x1: 12, y1: 2, x2: 12, y2: 4, transform: `rotate(${i * 45} 12 12)` })))));
 function setTheme(t, x = innerWidth - 40, y = 40) {
   themeWipe(x, y, () => {
     if (t === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('theme'); } else { document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); }
@@ -134,7 +141,7 @@ function renderRail() {
   const ready = S.local?.roles.filter((r) => r.ready).length ?? 0;
   const body = [
     h('h2', { key: 't' }, 'Proyectos'),
-    h('button', { class: 'btn quiet narrow-only', key: 'find', onclick: palette }, icon('search'), h('span', {}, 'Buscar y ejecutar')),
+    h('div', { class: 'btns narrow-only', key: 'find' }, h('button', { class: 'btn quiet', onclick: palette }, icon('search'), h('span', {}, 'Buscar y ejecutar')), sun()),
     h('div', { class: 'scroll', key: 'list' }, h('ul', { class: 'inner' }, rows ?? [0, 1, 2].map((i) => h('li', { key: `s${i}`, class: 'proj ghost' }, sk('36px', '36px', '50%'), h('span', { class: 'who' }, sk(`${70 - i * 12}%`, '14px'), sk('45%', '11px')))))),
     h('button', { class: 'btn add', key: 'add', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto')),
     h('button', { class: 'locals', key: 'locals', onclick: () => go({ tab: 'usage' }) },
@@ -142,6 +149,7 @@ function renderRail() {
       h('span', { class: 'who' }, h('b', {}, 'IA local'), h('small', {}, !S.local ? 'Comprobando…' : !S.local.running ? 'Ollama está cerrado' : ready ? `${ready} ${ready === 1 ? 'modelo listo' : 'modelos listos'}, sin gastar cuota` : 'Faltan los modelos'))),
   ];
   flip($('railin'), () => morphKids($('railin'), body));
+  phone.bubble();
 }
 function settleClose(id) { const el = document.querySelector(`.proj[data-key="p${id}"] .face`); if (el) swipeState(el).go(0); S.swiped = null; render(); }
 async function archive(p) {
@@ -703,6 +711,26 @@ function showTour() {
   tour({ dialog, closeDialog, last: S.projects?.length ? 'Empezar' : 'Añadir un proyecto', onEnd: () => { if (!S.projects?.length) newDialog(); else if (S.id) { go({ tab: 'chat' }); $('msg').focus(); } } });
 }
 
+/* iOS da a las apps instaladas menos alto del que tiene la pantalla, y no encoge la página al abrir el teclado. */
+if (AWAY || matchMedia('(pointer:coarse)').matches) {
+  const vv = window.visualViewport, root = document.documentElement;
+  const ruler = h('div', { style: { position: 'fixed', top: 0, height: '100lvh', width: 0, visibility: 'hidden' } });
+  document.body.append(ruler);
+  const fit = () => {
+    const keys = vv ? innerHeight - vv.height : 0, open = keys > 120;
+    const lost = navigator.standalone && innerHeight > innerWidth ? Math.max(0, Math.min(90, screen.height - innerHeight)) : 0;
+    root.style.setProperty('--lost', `${lost}px`);
+    // Lo que se toca solo baja a esa franja si la página de verdad llega hasta ella.
+    root.style.setProperty('--reach', `${lost && ruler.offsetHeight >= innerHeight + lost - 1 ? lost : 0}px`);
+    root.style.setProperty('--keys', `${open ? keys - vv.offsetTop : 0}px`);
+    root.style.setProperty('--pan', `${open ? vv.offsetTop : 0}px`);
+    if (document.body.classList.contains('typing') === open) return;
+    document.body.classList.toggle('typing', open);
+    if (open && document.activeElement === $('msg')) requestAnimationFrame(() => { $('log').scrollTop = $('log').scrollHeight; });
+  };
+  fit(); addEventListener('resize', fit); vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit);
+}
+
 /* Arranque */
 buildDock();
 $('brand').onclick = (e) => { e.preventDefault(); go({ tab: 'chat' }); };
@@ -727,6 +755,9 @@ function onEvent(ev) {
   heard = Date.now();
   const e = JSON.parse(ev.data);
   if (e.type === 'ping') return;
+  if (e.type === 'version') return update(e.v);
+  if (e.type === 'restart') { renewing = Date.now(); return; }
+  if (e.type === 'phones') { if (!AWAY) phone.load(); return; }
   if (e.type === 'phone') { toast('Móvil vinculado.'); return phone.load(); }
   if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);
   if (e.type === 'prepare') { if (e.projectId === S.id) { S.prep = { since: S.prep?.runId === e.runId ? S.prep.since : Date.now(), ...e }; renderChat(); } return; }
@@ -740,10 +771,28 @@ function onEvent(ev) {
   clearTimeout(refresh);
   refresh = setTimeout(() => { loadProjects().catch(() => {}); if (!e.projectId || e.projectId === S.id) loadState().catch(() => {}); if (S.tab === 'usage') loadUse(); }, 120);
 }
+/* Al cambiar LinkAIs, la pantalla se recarga sola en cuanto no te corta nada a medias. */
+const MINE = document.documentElement.dataset.v;
+let want, waiting, renewing = 0;
+function update(v) {
+  want = v;
+  if (!v || !MINE || v === MINE || waiting || sessionStorage.getItem('tried') === v) return;
+  const free = () => document.hidden || !($('dlg').open || S.improving || document.body.classList.contains('drawer') || document.activeElement?.matches('input,textarea,select'));
+  waiting = setInterval(async () => {
+    if (want === MINE) { clearInterval(waiting); waiting = null; return; }
+    if (S.offline || !free()) return;
+    clearInterval(waiting);
+    // Si la copia guardada no se renueva, se intenta una sola vez: nunca recarga en bucle.
+    sessionStorage.setItem('tried', want);
+    const sw = navigator.serviceWorker?.controller;
+    if (sw) await new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = ok; sw.postMessage('update', [c.port2]); setTimeout(ok, 8000); });
+    location.reload();
+  }, 1000);
+}
 function lose() {
   if (S.offline) return;
   S.offline = true;
-  if (!AWAY) toast('Se ha perdido la conexión con la plataforma. ¿Sigue abierta su ventana?', { bad: true });
+  if (!AWAY && Date.now() - renewing > 15_000) toast('Se ha perdido la conexión con la plataforma. ¿Sigue abierta su ventana?', { bad: true });
   render();
 }
 /** Mantiene la conexión. El móvil la recupera solo: al volver a la app, al volver la red o cada pocos segundos. */
@@ -756,7 +805,7 @@ function connect() {
     heard = Date.now();
     const back = S.offline; S.offline = false;
     if (AWAY) phone.flush();
-    if (back) { if (!AWAY) toast('Conexión recuperada.'); await start().catch(() => {}); render(); }
+    if (back) { if (!AWAY && Date.now() - renewing > 15_000) toast('Conexión recuperada.'); await start().catch(() => {}); render(); }
   };
 }
 if (AWAY) {

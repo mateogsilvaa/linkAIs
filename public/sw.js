@@ -3,6 +3,8 @@ const CACHE = 'linkais';
 const FILES = ['/', '/app.js', '/dom.js', '/icons.js', '/motion.js', '/phone.js', '/qr.js', '/tour.js', '/theme.js', '/style.css', '/archivo.woff2', '/icon.svg', '/icon-192.png', '/app.webmanifest'];
 addEventListener('install', (e) => { skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); });
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
+// Antes de recargar se trae la versión nueva entera, para no mezclar archivos de dos versiones.
+addEventListener('message', (e) => { if (e.data === 'update') e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false))); });
 addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;

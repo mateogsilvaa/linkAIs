@@ -98,3 +98,16 @@ test('abrir con Windows: solo si lo activas', async (t) => {
   assert.equal((await x.api('POST', '/api/remote/autostart', { on: true })).autostart, true); assert.match(value, /" --inicio$/);
   assert.equal((await x.api('POST', '/api/remote/autostart', { on: false })).autostart, false);
 });
+
+test('móvil: el ordenador sabe cuál está conectado ahora', async (t) => {
+  const f = fakeTailscale(), x = await setup(t, { system: { ts: f.ts } });
+  const { code } = await x.api('POST', '/api/remote/on'), phone = from(f);
+  const cookie = (await phone('POST', '/api/pair', { body: { code } })).cookie.split(';')[0];
+  const online = async () => (await x.api('GET', '/api/remote')).devices[0].online;
+  assert.equal(await online(), false);
+  const r = http.get(f.serve.Web[`${HOST}:443`].Handlers['/'].Proxy + '/api/events', { headers: { host: HOST, cookie } }, (res) => res.on('error', () => {}).resume());
+  r.on('error', () => {});
+  await until(online, 'conectado');
+  r.destroy();
+  await until(async () => !(await online()), 'desconectado');
+});
