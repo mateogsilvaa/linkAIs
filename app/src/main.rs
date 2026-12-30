@@ -151,6 +151,11 @@ fn main() {
         .build(&event_loop)
         .expect("ventana");
 
+    // Al encender el ordenador se abre sin ponerse delante.
+    if env::args().any(|a| a == "--inicio") {
+        window.set_minimized(true);
+    }
+
     let base = format!("http://localhost:{port}");
     let (own, own2) = (format!("{base}/"), format!("{base}/"));
     let from_page = event_loop.create_proxy();

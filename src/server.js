@@ -12,9 +12,11 @@ import { claude } from './providers/claude.js';
 import { codex } from './providers/codex.js';
 import { local } from './providers/local.js';
 import { discover, publicView } from './connections.js';
+import { createRemote, COOKIE } from './remote.js';
 
-const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = path.join(ROOT, 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const int = (v, min, max, name) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name}: pon un número entre ${min} y ${max}.`);
@@ -25,13 +27,34 @@ const text = (v, max, name) => {
   return v.trim();
 };
 
-export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover } = {}) {
+async function bodyOf(req) {
+  const no = (code, m) => { throw Object.assign(new Error(m), { code }); };
+  if (!req.headers['content-type']?.startsWith('application/json')) no(415, 'Se esperaba JSON');
+  let raw = '';
+  for await (const c of req) { raw += c; if (raw.length > 200_000) no(413, 'Demasiado grande'); }
+  return JSON.parse(raw || '{}');
+}
+
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {} } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
-  const clients = new Set();
-  const emit = (e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); };
+  const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
+  const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
   const quota = createQuota({ db, providers });
   const orch = createOrchestrator({ db, providers, quota, emit, home, pollMs, connections });
+  let closing = false;
+  // El móvil necesita notar que el ordenador sigue ahí.
+  const beat = setInterval(() => { for (const [c, d] of clients) if (d) c.write('data: {"type":"ping"}\n\n'); }, 20_000);
+  beat.unref();
+  const stop = orch.shutdown;
+  orch.shutdown = () => { closing = true; clearInterval(beat); far.close(); stop(); };
+  /** Atiende el mensaje y, al acabar, los que hayan llegado mientras tanto. */
+  const chat = (id, message) => { void orch.chat(id, message).catch(() => {}).finally(() => next(id)); };
+  const next = (id) => {
+    if (closing || orch.busy(id).chatting) return;
+    const [m] = db.waiting(id);
+    if (m) { db.taken(m.id); chat(id, m.text); }
+  };
   const mustProject = (id) => db.project(Number(id)) ?? (() => { throw new Error('Ese proyecto no existe.'); })();
 
   // Consumo de los últimos 7 días naturales, de un proyecto o de todos.
@@ -81,6 +104,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const project = mustProject(id);
       const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id);
       return {
+        queued: db.waiting(project.id),
         project: { ...project, gitdir: undefined, local: !!project.gitdir }, ...orch.busy(project.id),
         messages: db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 200', project.id).reverse(),
         runs: runs.map((r) => ({ ...r, tasks: db.tasks(r.id) })),
@@ -117,7 +141,14 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const state = p && !p.archived ? 'added' : !isDir(dir) ? (fs.existsSync(dir) ? 'invalid' : 'new') : (await isRepoRoot(dir)) ? 'repo' : fs.readdirSync(dir).length ? 'nogit' : 'new';
       return { state, dirs };
     },
-    'GET /api/app': () => ({ app: 'LinkAIs', api: 2 }),
+    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: !!db.kv('tour') }),
+    'POST /api/tour': () => { db.setKv('tour', true); return {}; },
+    'GET /api/remote': () => remote.status(),
+    'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await remote.status() }),
+    'POST /api/remote/off': async () => { await remote.disable(); return remote.status(); },
+    'POST /api/remote/code': () => { remote.newCode(); return remote.status(); },
+    'POST /api/remote/forget': (_, b) => { remote.revoke(String(b.id)); return remote.status(); },
+    'POST /api/remote/autostart': async (_, b) => { await remote.setAutostart(b.on === true); return remote.status(); },
     'GET /api/projects/:id/connections': async (id) => (await connections(mustProject(id).path)).map(publicView),
     'GET /api/record': () => db.record(),
     'POST /api/projects/:id/memory': (id, b) => {
@@ -147,8 +178,15 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'POST /api/projects/:id/messages': (id, b) => {
       const p = mustProject(id);
+      const message = text(b.text, 20_000, 'Mensaje');
+      if (b.id !== undefined) {
+        // Desde el móvil: puede llegar tarde, repetido o con otro mensaje a medias.
+        if (typeof b.id !== 'string' || !/^[\w-]{8,64}$/.test(b.id)) throw new Error('Mensaje no válido.');
+        if (db.receive(b.id, p.id, message)) { next(p.id); emit({ type: 'changed', projectId: p.id }); }
+        return {};
+      }
       if (orch.busy(p.id).chatting) throw new Error('Todavía estoy contestando al mensaje anterior.');
-      void orch.chat(p.id, text(b.text, 20_000, 'Mensaje'));
+      chat(p.id, message);
       return {};
     },
     'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
@@ -169,7 +207,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     routes[`POST /api/runs/:id/${a}`] = async (id) => { await orch[a](Number(id)); return {}; };
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = (away) => async (req, res) => {
     const reply = (code, body, type = 'application/json; charset=utf-8') => {
       res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
@@ -178,16 +216,31 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     const fail = (code, msg) => reply(code, JSON.stringify({ error: msg }));
     // Este servidor puede lanzar agentes: ninguna otra web abierta en el navegador debe poder hablarle.
     const port = server.address()?.port;
-    const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
-    if (!hosts.includes(req.headers.host)) return fail(403, 'Host no permitido');
-    if (req.headers.origin && !hosts.some((h) => req.headers.origin === `http://${h}`)) return fail(403, 'Origen no permitido');
+    const hosts = away ? [remote.host()] : [`localhost:${port}`, `127.0.0.1:${port}`];
+    if (!req.headers.host || !hosts.includes(req.headers.host) || req.headers['tailscale-funnel-request']) return fail(403, 'Host no permitido');
+    if (req.headers.origin && !hosts.some((h) => req.headers.origin === `${away ? 'https' : 'http'}://${h}`)) return fail(403, 'Origen no permitido');
     if (req.headers['sec-fetch-site'] === 'cross-site' && req.url.startsWith('/api/')) return fail(403, 'Origen no permitido');
     const url = new URL(req.url, 'http://localhost');
+    const phone = away ? remote.device(req.headers.cookie) : null;
+    if (away && url.pathname.startsWith('/api/')) {
+      if (url.pathname === '/api/app') return reply(200, JSON.stringify({ app: 'LinkAIs', api: 2, tour: true, paired: !!phone }));
+      if (url.pathname === '/api/pair' && req.method === 'POST') {
+        try {
+          const b = await bodyOf(req);
+          res.setHeader('set-cookie', `${COOKIE}=${remote.pair(b.code, b.name)}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Strict`);
+          emit({ type: 'phone' });
+          return reply(200, '{}');
+        } catch (e) { return fail(400, e.message); }
+      }
+      if (!phone) return fail(401, 'Este móvil no está vinculado.');
+      // Quién puede entrar solo se decide delante del ordenador.
+      if (/^\/api\/(remote|tour)/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
+    }
 
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(': ok\n\n');
-      clients.add(res);
+      clients.set(res, phone?.id ?? null);
       req.on('close', () => clients.delete(res));
       return;
     }
@@ -200,23 +253,34 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const m = url.pathname.match(/^\/api\/(projects|runs|tasks)\/(\d+)(\/.*)?$/);
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
-      let body = {};
-      if (req.method !== 'GET') {
-        if (!req.headers['content-type']?.startsWith('application/json')) return fail(415, 'Se esperaba JSON');
-        let raw = '';
-        for await (const c of req) { raw += c; if (raw.length > 200_000) return fail(413, 'Demasiado grande'); }
-        body = JSON.parse(raw || '{}');
-      }
+      const body = req.method === 'GET' ? {} : await bodyOf(req);
       reply(200, JSON.stringify(await routes[key](m?.[2], body)));
-    } catch (e) { fail(400, e.message); }
-  });
-  return { server, db, orch, quota };
+    } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); }
+  };
+  const server = http.createServer(handler(false));
+  // Otra puerta, solo para lo que llega del móvil: así nada de fuera puede pasar por este ordenador.
+  const far = (() => {
+    let s = null, port;
+    return {
+      open: () => port ??= new Promise((ok, no) => {
+        s = http.createServer(handler(true));
+        s.once('error', (e) => { port = undefined; no(new Error(e.code === 'EADDRINUSE' ? `Otro programa está usando el puerto ${remotePort}.` : e.message)); });
+        s.listen(remotePort, '127.0.0.1', () => ok(s.address().port));
+      }),
+      close: () => { s?.closeAllConnections(); s?.close(); s = null; port = undefined; },
+    };
+  })();
+  const remote = createRemote({ db, listen: far.open, close: far.close, exe: path.join(ROOT, 'LinkAIs.exe'), ...system,
+    onRevoke: (id) => { for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
+  for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
+  return { server, db, orch, quota, remote };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { server, orch } = createApp();
+  const { server, orch, remote } = createApp();
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
   server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
+  remote.start().catch((e) => console.error(`Acceso desde el móvil: ${e.message}`));
   const bye = () => { orch.shutdown(); setTimeout(() => process.exit(0), 1500); };
   process.on('SIGINT', bye);
   process.on('SIGTERM', bye);

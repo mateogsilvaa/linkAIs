@@ -32,6 +32,8 @@ export function openDb(file) {
       role TEXT NOT NULL, provider TEXT NOT NULL, model TEXT, fresh_tokens INTEGER NOT NULL, cached_tokens INTEGER NOT NULL,
       output_tokens INTEGER NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), text TEXT NOT NULL,
+      created_at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS chunks(project_id INTEGER NOT NULL, hash TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(project_id, hash));
     CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id),
       text TEXT NOT NULL, author TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -73,13 +75,19 @@ export function openDb(file) {
     run: (id) => get('SELECT * FROM runs WHERE id=?', id),
     tasks: (runId) => all('SELECT * FROM tasks WHERE run_id=? ORDER BY id', runId),
     limits() {
-      const r = db.prepare('SELECT value FROM kv WHERE key=?').get('limits');
-      const v = r ? JSON.parse(r.value) : {};
+      const v = this.kv('limits') ?? {};
       return { claude: { ...DEFAULT_LIMITS.claude, ...v.claude }, codex: { ...DEFAULT_LIMITS.codex, ...v.codex } };
     },
-    setLimits(v) {
-      db.prepare('INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('limits', JSON.stringify(v));
+    setLimits(v) { this.setKv('limits', v); },
+    kv: (key) => { const r = db.prepare('SELECT value FROM kv WHERE key=?').get(key); return r ? JSON.parse(r.value) : null; },
+    setKv(key, v) { db.prepare('INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(v)); },
+    /** Mensajes que llegan con su propio número: si el móvil lo envía dos veces, solo cuenta una. */
+    receive(id, projectId, text) {
+      db.prepare('DELETE FROM inbox WHERE done=1 AND created_at<?').run(Date.now() - 30 * 864e5);
+      return db.prepare('INSERT OR IGNORE INTO inbox(id, project_id, text, created_at) VALUES(?,?,?,?)').run(id, projectId, text, Date.now()).changes > 0;
     },
+    waiting: (projectId) => all('SELECT id, text FROM inbox WHERE project_id=? AND done=0 ORDER BY rowid', projectId),
+    taken: (id) => db.prepare('UPDATE inbox SET done=1 WHERE id=?').run(id),
     /** Guarda una decisión duradera; las más antiguas salen al pasar de 40. */
     remember(projectId, text, author) {
       const t = text.trim().replace(/\s+/g, ' ').slice(0, 300);

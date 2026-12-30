@@ -1,9 +1,11 @@
 import { h, morph, morphKids, md } from './dom.js';
 import { num, SUN, MOON } from './icons.js';
 import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers, particles, lens, themeWipe, SOFT, reduced } from './motion.js';
+import { createPhone, AWAY } from './phone.js';
+import { tour } from './tour.js';
 
 const $ = (id) => document.getElementById(id);
-const store = { get: (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+const store = { get: (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin sitio */ } } };
 const NAMES = { claude: 'Claude', codex: 'Codex', local: 'IA local', user: 'Tú', system: 'Plataforma' };
 const COLORS = { claude: '#ec5a34', codex: '#4d7cff', local: '#c98a00', ok: '#2bb673' };
 const RUN = { proposed: 'Espera tu visto bueno', running: 'Trabajando', paused: 'En pausa', ready: 'Listo para revisar', merged: 'Integrado', discarded: 'Descartado', continued: 'Sigue en otro trabajo' };
@@ -16,13 +18,14 @@ const icon = (name) => h('i-con', { name });
 const roll = (value, suffix = '') => h('num-roll', { value: Math.round(value), suffix });
 const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 
-const S = { projects: null, id: null, tab: 'chat', data: null, quota: null, local: null, models: null, open: new Set(), swiped: null, sort: store.get('sort', 'recent'), improving: false, before: null, stale: false, use: null, scope: 'one', table: false, links: null, record: null };
+const S = { projects: null, id: null, tab: 'chat', data: null, quota: null, local: null, models: null, open: new Set(), swiped: null, sort: store.get('sort', 'recent'), improving: false, before: null, stale: false, use: null, scope: 'one', table: false, links: null, record: null, offline: false };
 const activity = {};
 
-async function api(method, url, body) {
+async function api(method, url, body, ms) {
   let r;
-  try { r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) }); } catch { throw new Error('No hay conexión con la plataforma. ¿Sigue abierta su ventana?'); }
+  try { r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, signal: ms && AbortSignal.timeout(ms), body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) }); if (AWAY && r.status >= 500) throw new Error(); } catch { throw Object.assign(new Error(AWAY ? 'Sin conexión con tu ordenador.' : 'No hay conexión con la plataforma. ¿Sigue abierta su ventana?'), { away: true }); }
   const d = await r.json();
+  if (r.status === 401) phone.askCode(d.error);
   if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status });
   return d;
 }
@@ -245,22 +248,24 @@ function renderChat(bottom) {
       const quiet = m.author === 'user' || m.author === 'system';
       return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text));
     }).filter(Boolean);
+    const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), md(m.text), h('small', {}, text));
+    items.push(...(S.data.queued ?? []).map((m) => wait(m, 'En cola')), ...phone.pending(S.id).filter((m) => !S.data.queued?.some((q) => q.id === m.id)).map((m) => wait(m, S.offline ? 'Guardado en el móvil' : 'Enviando')));
     if (!items.length && !S.data.chatting) {
       const idea = (label, ic, text) => h('button', { class: 'btn quiet', onclick: () => { const el = $('msg'); el.value = text; el.focus(); draft(); } }, icon(ic), h('span', {}, label));
       items = [empty('¿Qué quieres construir?', 'Cuéntalo con tus palabras. Si falta algo importante, te preguntarán antes de proponer un plan.',
-        idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir '))];
+        idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir ')), phone.offer()].filter(Boolean);
     }
-    if (S.data.chatting) {
+    if (S.data.chatting && !S.offline) {
       const at = Math.max(0, STAGES.findIndex(([s]) => s === S.data.stage));
       items.push(h('div', { class: 'thinking', key: 'think', 'data-flip': true },
         h('ol', {}, STAGES.map(([s, label], i) => h('li', { key: s, class: i < at ? 'done' : i === at ? 'now' : '' }, h('i'), label))),
         h('div', { class: 'act' }, h('span', { 'data-act': 'chat' }, activity.chat ?? 'Leyendo el proyecto…'), S.data.since && h('time-run', { since: S.data.since }))));
     }
   }
-  flip(box, () => { morphKids(inner, items); if (stick) box.scrollTop = box.scrollHeight; });
+  flip(box, () => { morphKids(inner, items); if (!S.data?.messages.length) box.scrollTop = 0; else if (stick) box.scrollTop = box.scrollHeight; });
 }
 function buildDock() {
-  $('dock').append(h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
+  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
     h('button', { type: 'button', id: 'improve', class: 'round', onclick: improve }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
     h('textarea', { id: 'msg', rows: 1, maxlength: 20000, placeholder: innerWidth < 480 ? 'Pide o pregunta algo' : 'Pide un trabajo o pregunta algo', oninput: () => { S.before = null; draft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } }),
@@ -277,8 +282,9 @@ function warm() {
   api('POST', '/api/local/warm').catch(() => {});
 }
 function renderDock() {
-  const n = $('msg').value.trim().length, busy = !!S.data?.chatting;
+  const n = $('msg').value.trim().length, busy = !!S.data?.chatting && !S.offline;
   $('dock').hidden = !S.id;
+  $('away').hidden = !S.offline;
   const fast = S.local?.roles.find((r) => r.id === 'fast')?.ready;
   const s = $('send');
   s.firstChild.setAttribute('name', busy ? 'stop' : 'send');
@@ -306,10 +312,11 @@ async function improve() {
 }
 const shake = (el) => { el.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, { duration: reduced() ? 0 : 380 }); };
 async function send() {
-  if (S.data?.chatting) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
+  if (S.data?.chatting && !S.offline) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
   const el = $('msg');
   if (!el.value.trim()) { shake($('composer')); return el.focus(); }
   delete activity.chat;
+  if (AWAY) { const text = el.value; el.value = ''; S.before = null; draft(); await phone.queue(S.id, text); return; }
   try {
     await api('POST', `/api/projects/${S.id}/messages`, { text: el.value });
     const r = $('send').getBoundingClientRect(); particles(r.left + r.width / 2, r.top + r.height / 2, [COLORS.claude, COLORS.codex], 16);
@@ -465,11 +472,14 @@ function renderSettings() {
       h('form', { class: 'addmem', key: 'add', onsubmit: attempt(async (e) => { e.preventDefault(); const el = $('mem-in'); await api('POST', `/api/projects/${p.id}/memory`, { text: el.value }); el.value = ''; await loadState(); }) }, h('input', { id: 'mem-in', maxlength: 300, required: true, 'aria-label': 'Nueva decisión', placeholder: 'Por ejemplo: usamos SQLite', autocomplete: 'off' }), h('button', { class: 'btn quiet' }, icon('plus'), h('span', {}, 'Apuntar')))),
     h('section', { class: 'panel', key: 'app' }, h('h2', {}, 'La plataforma'),
       h('div', { class: 'field' }, h('span', {}, 'Tema'), segmented('Tema', [['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Sistema']], theme, (v) => setTheme(v, last.x || undefined, last.y || undefined))),
-      sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en Windows', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
+      !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial'))),
+      !AWAY && sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en Windows', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
         const el = e.target;
         if (el.checked && await Notification.requestPermission() !== 'granted') { el.checked = false; toast('El navegador no permite los avisos de esta página.', { bad: true }); }
         store.set('notify', el.checked);
       })),
+    h('section', { class: 'panel', key: 'phone' }, h('h2', {}, 'Móvil'), h('p', { class: 'mute' }, AWAY ? 'Instala LinkAIs para tenerla a mano y escribir aunque el ordenador esté apagado.' : 'Sigue tus proyectos desde el móvil. Tu ordenador hace de servidor y tú decides qué móviles entran.'),
+      h('div', { class: 'btns', style: { 'margin-top': '16px' } }, AWAY ? h('button', { type: 'button', class: 'btn quiet', onclick: phone.install }, icon('plus'), h('span', {}, 'Cómo instalarla')) : h('button', { type: 'button', class: 'btn quiet', onclick: phone.open }, icon('phone'), h('span', {}, 'Conectar el móvil')))),
     h('section', { class: 'panel', key: 'out' }, h('h2', {}, 'Quitar de la lista'), h('p', { class: 'mute' }, 'Los archivos y el historial se conservan. Si vuelves a añadir la carpeta, todo sigue ahí.'), btn('Quitar proyecto', 'trash', () => archive(S.projects.find((x) => x.id === S.id)), { cls: 'quiet danger' })),
   ]);
 }
@@ -600,6 +610,7 @@ function palette() {
     ...(S.id ? TABS.map(([t, l]) => ({ t: l, s: 'Ir a', i: t, f: () => go({ tab: t }) })) : []),
     ...(S.data?.runs ?? []).map((r) => ({ t: r.title, s: `Trabajo, ${RUN[r.status].toLowerCase()}`, i: 'jobs', f: () => { S.open.add(`j${r.id}`); go({ tab: 'jobs' }); setTimeout(() => document.querySelector(`[data-key="j${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); } })),
     { t: 'Añadir proyecto', s: 'Acción', i: 'plus', f: newDialog },
+    ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
     { t: isDark() ? 'Tema claro' : 'Tema oscuro', s: 'Acción', i: 'settings', f: () => setTheme(isDark() ? 'light' : 'dark', innerWidth / 2, innerHeight / 3) },
   ];
   let at = 0, found = cmds;
@@ -641,7 +652,11 @@ function go({ id = S.id, tab = S.tab }) {
   const next = $(`v-${tab}`), idx = (t) => TABS.findIndex(([x]) => x === t);
   if (next !== shown) { slide(shown, next, Math.sign(idx(tab) - idx(from)) || 1); shown = next; }
   else slide(null, next, down, 'Y');
-  if (newId) attempt(() => loadState(true))();
+  if (newId) {
+    if (AWAY) { const d = store.get(`last:${id}`); if (d) { S.data = d; render(true); } }
+    if (!S.offline) attempt(() => loadState(true).catch((e) => { if (!AWAY || !e.away) throw e; lose(); }))();
+    else if (!S.data) { S.data = { project: { ...S.projects.find((p) => p.id === id), settings: { allow: {}, weeklyTokens: {}, connections: [] }, memory: [] }, messages: [], runs: [], spent: [], usage: [] }; render(true); }
+  }
   if (tab === 'usage') { loadUse(); loadQuota(); loadLocal(); }
   if (tab === 'jobs') loadRecord();
   if (id && !S.links) api('GET', `/api/projects/${id}/connections`).then((l) => { if (id === S.id) { S.links = l; render(); } }, () => { if (id === S.id) { S.links = []; render(); } });
@@ -649,7 +664,8 @@ function go({ id = S.id, tab = S.tab }) {
 }
 async function loadProjects() {
   const old = new Map((S.projects ?? []).map((p) => [p.id, p.status]));
-  S.projects = await api('GET', '/api/projects');
+  S.projects = await api('GET', '/api/projects', undefined, AWAY ? 10_000 : undefined);
+  if (AWAY) store.set('last:projects', S.projects);
   const news = S.projects.filter((p) => old.has(p.id) && old.get(p.id) !== p.status && ['ready', 'paused', 'proposed'].includes(p.status));
   if (news.length && !document.hasFocus()) window.ipc?.postMessage('ping');
   if (document.hidden && store.get('notify') && window.Notification?.permission === 'granted') for (const p of news) {
@@ -662,7 +678,8 @@ let seq = 0;
 async function loadState(bottom) {
   if (!S.id) return render();
   const my = ++seq, id = S.id;
-  const d = await api('GET', `/api/projects/${id}`);
+  const d = await api('GET', `/api/projects/${id}`, undefined, AWAY ? 15_000 : undefined);
+  if (AWAY) keep(id, d);
   if (my !== seq || id !== S.id) return;
   S.data = d; render(bottom);
 }
@@ -672,6 +689,18 @@ async function loadLocal() {
     if (e.status === 404 && !S.stale) { S.stale = true; toast('La plataforma se ha actualizado. Cierra su ventana y ábrela otra vez para usar lo nuevo.', { bad: true }); }
   }
   render();
+}
+
+/** En el móvil: lo último que se vio de cada proyecto, para poder leerlo sin conexión. */
+function keep(id, d) {
+  const ids = [id, ...store.get('last:ids', []).filter((x) => x !== id)];
+  for (const x of ids.splice(8)) localStorage.removeItem(`last:${x}`);
+  store.set('last:ids', ids);
+  store.set(`last:${id}`, { ...d, messages: d.messages.slice(-40), runs: d.runs.slice(0, 6), queued: [] });
+}
+const phone = createPhone({ S, api, toast, store, dialog, closeDialog, render, reload: () => loadState(true) });
+function showTour() {
+  tour({ dialog, closeDialog, last: S.projects?.length ? 'Empezar' : 'Añadir un proyecto', onEnd: () => { if (!S.projects?.length) newDialog(); else if (S.id) { go({ tab: 'chat' }); $('msg').focus(); } } });
 }
 
 /* Arranque */
@@ -693,10 +722,12 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => rend
 for (const el of [$('nav'), $('composer')]) lens(el);
 for (const el of document.querySelectorAll('#stage .scroll')) elastic(el, el.firstElementChild);
 
-let refresh;
-const es = new EventSource('/api/events');
-es.onmessage = (ev) => {
+let refresh, es, heard = 0, retry;
+function onEvent(ev) {
+  heard = Date.now();
   const e = JSON.parse(ev.data);
+  if (e.type === 'ping') return;
+  if (e.type === 'phone') { toast('Móvil vinculado.'); return phone.load(); }
   if (e.type === 'prepare' && !e.runId) return preparing.get(e.path)?.(e);
   if (e.type === 'prepare') { if (e.projectId === S.id) { S.prep = { since: S.prep?.runId === e.runId ? S.prep.since : Date.now(), ...e }; renderChat(); } return; }
   if (e.type === 'activity') {
@@ -708,20 +739,54 @@ es.onmessage = (ev) => {
   }
   clearTimeout(refresh);
   refresh = setTimeout(() => { loadProjects().catch(() => {}); if (!e.projectId || e.projectId === S.id) loadState().catch(() => {}); if (S.tab === 'usage') loadUse(); }, 120);
-};
-let lost = false;
-es.onerror = () => { if (!lost) toast('Se ha perdido la conexión con la plataforma. ¿Sigue abierta su ventana?', { bad: true }); lost = true; };
-es.onopen = () => { if (lost) { lost = false; toast('Conexión recuperada.'); loadProjects().then(loadState).catch(() => {}); } };
+}
+function lose() {
+  if (S.offline) return;
+  S.offline = true;
+  if (!AWAY) toast('Se ha perdido la conexión con la plataforma. ¿Sigue abierta su ventana?', { bad: true });
+  render();
+}
+/** Mantiene la conexión. El móvil la recupera solo: al volver a la app, al volver la red o cada pocos segundos. */
+function connect() {
+  clearTimeout(retry); es?.close();
+  es = new EventSource('/api/events');
+  es.onmessage = onEvent;
+  es.onerror = () => { lose(); if (AWAY) { es.close(); retry = setTimeout(() => { if (!document.hidden) connect(); }, 4000); } };
+  es.onopen = async () => {
+    heard = Date.now();
+    const back = S.offline; S.offline = false;
+    if (AWAY) phone.flush();
+    if (back) { if (!AWAY) toast('Conexión recuperada.'); await start().catch(() => {}); render(); }
+  };
+}
+if (AWAY) {
+  const wake = () => { if (!document.hidden && (S.offline || Date.now() - heard > 30_000)) connect(); };
+  document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('offline', lose);
+  setInterval(() => { if (!document.hidden && Date.now() - heard > 50_000) { lose(); connect(); } }, 10_000);
+}
 
-render();
 const [, wantId, wantTab] = location.hash.match(/^#(\d+)(?:\/(\w+))?/) ?? [];
-attempt(async () => {
-  await loadProjects();
-  const id = S.projects.find((p) => p.id === Number(wantId))?.id ?? S.projects[0]?.id ?? null;
-  if (!S.railElastic) { S.railElastic = true; const sc = $('railin').querySelector('.scroll'); elastic(sc, sc.firstElementChild); }
-  if (id) go({ id, tab: TABS.some(([t]) => t === wantTab) ? wantTab : 'chat' });
+/** Primera carga, o puesta al día al recuperar la conexión. */
+async function start() {
+  try { await loadProjects(); } catch (e) {
+    if (!AWAY || !e.away) throw e;
+    lose(); S.projects ??= store.get('last:projects', []);
+  }
+  if (S.id) { if (!S.offline) await loadState(); } else {
+    const id = S.projects.find((p) => p.id === Number(wantId ?? store.get('last:ids', [])[0]))?.id ?? S.projects[0]?.id ?? null;
+    if (!S.railElastic) { S.railElastic = true; const sc = $('railin').querySelector('.scroll'); if (sc) elastic(sc, sc.firstElementChild); }
+    if (id) go({ id, tab: TABS.some(([t]) => t === wantTab) ? wantTab : 'chat' }); else render();
+  }
   // La cuota arranca los CLIs y tarda: primero se pinta el proyecto.
-  setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); }, 300);
+  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); }, 300);
+}
+attempt(async () => {
+  if (AWAY && !(await phone.ready())) return;
+  render(); connect();
+  await start();
+  if (AWAY) return phone.suggestInstall();
+  phone.load();
+  if (!(await api('GET', '/api/app')).tour) { showTour(); api('POST', '/api/tour').catch(() => {}); }
 })();
-setInterval(() => { if (!document.hidden) loadQuota(); }, 60_000);
-setInterval(() => { if (!document.hidden) loadLocal(); }, 30_000);
+setInterval(() => { if (!document.hidden && !S.offline) loadQuota(); }, 60_000);
+setInterval(() => { if (!document.hidden && !S.offline) loadLocal(); }, 30_000);
