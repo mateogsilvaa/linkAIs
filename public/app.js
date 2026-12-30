@@ -205,8 +205,10 @@ function runBody(r) {
   const askDrop = 'Se borran la rama y los cambios de las IAs, y no se pueden recuperar. Tu proyecto no cambia.';
   const drop = () => holdBtn('Descartar', 'trash', async () => { await post('discard'); }, askDrop, 'quiet danger');
   const b = (l, ic, f, cls) => btn(l, ic, f, { cls, key: `${l}${r.id}` });
+  const base = r.status === 'proposed' && S.data.runs.find((x) => x.status === 'running') || S.data.runs.find((x) => x.status === 'paused');
+  const go = (body) => async () => { burst(34); try { await api('POST', `/api/runs/${r.id}/approve`, body); await loadState(); } finally { S.prep = null; renderChat(); } };
   const actions = {
-    proposed: () => [b('Aprobar y empezar', 'play', async () => { burst(34); try { await post('approve'); } finally { S.prep = null; renderChat(); } }), b('Rechazar', 'close', () => post('reject'), 'quiet')],
+    proposed: () => [b(!base ? 'Aprobar y empezar' : base.status === 'running' ? 'Añadir al trabajo' : 'Añadir y reanudar', 'play', go({})), base?.status === 'paused' && b('Empezar aparte', 'plus', go({ apart: true }), 'quiet'), b('Rechazar', 'close', () => post('reject'), 'quiet')].filter(Boolean),
     running: () => [b('Parar y guardar', 'pause', () => post('pause'), 'quiet')],
     paused: () => [b('Reanudar', 'play', () => post('resume')), b('Ver cambios', 'open', () => diffDialog(r), 'quiet'), drop()],
     ready: () => [b('Ver cambios', 'open', () => diffDialog(r)), holdBtn('Integrar', 'merge', async (x, y) => { await post('merge'); particles(x, y, [COLORS.claude, COLORS.codex, COLORS.ok], 90); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), drop()],
@@ -233,29 +235,37 @@ function prepView(e, since) {
     h('div', { class: `loading ${v == null ? 'scan' : ''}`, role: 'progressbar', 'aria-label': PREP[e.phase], 'aria-valuenow': v }, h('i', { style: { '--v': v ?? 0 } })),
     h('small', {}, h('span', {}, v == null ? '' : `${num(e.done)} de ${num(e.total)} archivos. `), 'Lleva ', h('time-run', { since })));
 }
-function runCard(r) {
+/** El plan nuevo va dentro del trabajo abierto: así solo hay un frente. */
+function runCard(r, plan) {
   const n = r.tasks.filter((t) => t.status === 'done').length;
   return h('article', { class: 'run', key: `r${r.id}`, 'data-flip': true },
     h('header', { key: 'h' }, h('div', {}, h('h2', {}, r.title), h('span', { class: `chip ${r.status}` }, RUN[r.status])), md(r.summary),
       !['proposed', 'discarded'].includes(r.status) && h('div', { class: 'meter', key: 'm' }, progress(r), h('span', {}, roll(n), ` de ${r.tasks.length}`))),
-    runBody(r));
+    runBody(r),
+    plan && h('section', { class: 'joins', key: `j${plan.id}` }, h('div', {}, h('h3', {}, plan.title), h('span', { class: 'chip proposed' }, RUN.proposed)), md(plan.summary), runBody(plan)));
 }
 
 /* Conversación */
 const STAGES = [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']];
 function renderChat(bottom) {
   const box = $('log'), inner = $('login');
-  const stick = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const stick = bottom || Math.abs(box.scrollTop - (S.rest ?? -1e4)) < 120 || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   let items;
   if (S.projects && !S.id) items = [empty('Añade tu primer proyecto', 'Elige una carpeta nueva o un repositorio que ya tengas. Tú cuentas lo que quieres; Claude y Codex se reparten el trabajo y te enseñan el plan antes de empezar.', h('button', { class: 'btn', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto')))];
   else if (!S.data) items = [h('div', { class: 'ghosts', key: 'gh', 'aria-label': 'Cargando' }, h('div', { class: 'r' }, sk('46%', '52px', '22px')), sk('22%', '14px'), sk('88%', '14px'), sk('71%', '14px'), sk('100%', '220px', '26px'))];
   else {
     const byId = Object.fromEntries(S.data.runs.map((r) => [r.id, r]));
-    items = S.data.messages.map((m) => {
-      if (m.author === 'plan') return byId[m.run_id] ? runCard(byId[m.run_id]) : null;
+    // El trabajo abierto va siempre al final, detrás del último mensaje; los cerrados, donde acabaron.
+    const plan = S.data.runs.find((r) => r.status === 'proposed');
+    const live = S.data.runs.find((r) => r.status === 'running') ?? S.data.runs.find((r) => ['paused', 'ready'].includes(r.status)) ?? plan;
+    const place = {};
+    for (const m of S.data.messages) if (byId[m.run_id] && byId[m.run_id] !== live && byId[m.run_id] !== plan) place[m.run_id] = m.id;
+    items = S.data.messages.flatMap((m) => [message(m), place[m.run_id] === m.id && runCard(byId[m.run_id])]).filter(Boolean);
+    function message(m) {
+      if (m.author === 'plan') return null;
       const quiet = m.author === 'user' || m.author === 'system';
       return h('article', { class: `msg ${m.author}`, key: `m${m.id}`, 'data-flip': true }, h('h3', { class: quiet ? 'sr' : m.author }, NAMES[m.author]), md(m.text));
-    }).filter(Boolean);
+    }
     const wait = (m, text) => h('article', { class: 'msg user waits', key: `q${m.id}`, 'data-flip': true }, h('h3', { class: 'sr' }, 'Tú'), md(m.text), h('small', {}, text));
     items.push(...(S.data.queued ?? []).map((m) => wait(m, 'En cola')), ...phone.pending(S.id).filter((m) => !S.data.queued?.some((q) => q.id === m.id)).map((m) => wait(m, S.offline ? 'Guardado en el móvil' : 'Enviando')));
     if (!items.length && !S.data.chatting) {
@@ -269,8 +279,14 @@ function renderChat(bottom) {
         h('ol', {}, STAGES.map(([s, label], i) => h('li', { key: s, class: i < at ? 'done' : i === at ? 'now' : '' }, h('i'), label))),
         h('div', { class: 'act' }, h('span', { 'data-act': 'chat' }, activity.chat ?? 'Leyendo el proyecto…'), S.data.since && h('time-run', { since: S.data.since }))));
     }
+    if (live) items.push(runCard(live, plan !== live && plan));
   }
-  flip(box, () => { morphKids(inner, items); if (!S.data?.messages.length) box.scrollTop = 0; else if (stick) box.scrollTop = box.scrollHeight; });
+  flip(box, () => { morphKids(inner, items); if (!S.data?.messages.length) box.scrollTop = 0; else if (stick) { box.scrollTop = restAt(box, inner); S.rest = box.scrollTop; } });
+}
+/** El final, sin que un trabajo largo esconda el último mensaje. */
+function restAt(box, inner) {
+  const end = box.scrollHeight - box.clientHeight, m = inner.lastElementChild?.matches('.run') && inner.lastElementChild.previousElementSibling;
+  return m ? Math.min(end, m.offsetTop - parseFloat(getComputedStyle(inner).paddingTop)) : end;
 }
 function buildDock() {
   $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
@@ -536,7 +552,7 @@ function settingsForm(p) {
     const f = new FormData(e.target);
     save.disabled = true; msg.textContent = '';
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), connections: f.getAll('link'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
+      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), connections: f.getAll('link'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
       if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
     } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
@@ -547,6 +563,7 @@ function settingsForm(p) {
   h('p', { class: 'mute' }, 'Se comprueba antes de cada llamada: la que esté en marcha puede pasarse.'),
   h('div', { class: 'two' }, field('Máximo de tareas por plan', null, n('maxTasks', s.maxTasks, 1, 20)), sw('second', s.secondOpinion, 'Segunda opinión', 'La otra IA repasa cada plan.')),
   field('Notas para las IAs', 'Tecnologías, estilo, cosas que no deben tocar…', h('textarea', { name: 'notes', id: 's-notes', rows: 4, maxlength: 8000, value: s.notes })),
+  sw('fast', s.fast !== false, 'Modo rápido de Codex', 'Si lo tienes puesto en tu Codex, LinkAIs también lo usa: falla menos por saturación, pero gasta más cuota.'),
   h('h2', {}, 'Conexiones'), h('p', { class: 'mute' }, 'Los servidores MCP que ya tienes en Claude y Codex. Al activar uno, las dos IAs pueden usarlo, también para cambiar datos fuera del proyecto. El plan te dirá qué tarea lo usa antes de que lo apruebes.'),
   h('ul', { class: 'links' }, h('li', {}, sw('web', s.web, 'Buscar en internet', 'Para documentación y datos recientes. Las dos IAs, también al planificar.')),
     [...S.links, ...s.connections.filter((c) => !S.links.some((l) => l.name === c)).map((name) => ({ name, gone: true }))].map((l) => { const el = sw(`link-${l.name}`, s.connections.includes(l.name), l.name, l.gone ? 'Ya no la encuentro en Claude ni en Codex.' : `En ${l.from.map((x) => NAMES[x] ?? 'el proyecto').join(' y ')}${l.kind === 'http' ? ` · ${l.where}` : ' · en este ordenador'}`); const i = el.querySelector('input'); i.name = 'link'; i.value = l.name; return h('li', {}, el); })),

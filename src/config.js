@@ -25,6 +25,8 @@ export const DEFAULT_PROJECT_SETTINGS = {
   // Nombres de servidores MCP que los planes pueden usar, y búsqueda en internet.
   connections: [],
   web: false,
+  // Usa el modo rápido de Codex si la persona lo tiene puesto en su configuración.
+  fast: true,
   notes: '',
 };
 

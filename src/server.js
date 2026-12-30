@@ -183,6 +183,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
           return [x, a];
         })),
         web: b.web === true,
+        fast: b.fast !== false,
         maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
         weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
       } });
@@ -220,7 +221,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     'GET /api/runs/:id/diff': (id) => orch.diff(Number(id)),
   };
   for (const a of ['approve', 'reject', 'pause', 'resume', 'merge', 'discard']) {
-    routes[`POST /api/runs/:id/${a}`] = async (id) => { await orch[a](Number(id)); return {}; };
+    routes[`POST /api/runs/:id/${a}`] = async (id, b) => { await orch[a](Number(id), b); return {}; };
   }
 
   const handler = (away) => async (req, res) => {

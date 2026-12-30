@@ -74,6 +74,12 @@ export function openDb(file) {
     all, get, insert, update, project,
     close: () => db.close(),
     run: (id) => get('SELECT * FROM runs WHERE id=?', id),
+    /** Pasa las tareas de un plan a otro trabajo, detrás de las suyas, y quita el plan. */
+    joinRun(from, to) {
+      for (const t of this.tasks(from)) update('tasks', t.id, { run_id: to, key: `${t.key}+${from}`, depends_on: t.depends_on.map((k) => `${k}+${from}`) });
+      db.prepare("DELETE FROM messages WHERE run_id=?").run(from);
+      db.prepare('DELETE FROM runs WHERE id=?').run(from);
+    },
     tasks: (runId) => all('SELECT * FROM tasks WHERE run_id=? ORDER BY id', runId),
     limits() {
       const v = this.kv('limits') ?? {};

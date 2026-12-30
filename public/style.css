@@ -173,6 +173,7 @@ time-run{font-variant-numeric:tabular-nums;white-space:nowrap}
 .why{color:var(--mute);font-size:15px;padding-top:6px}
 .expand{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .5s var(--soft),opacity .35s}.expand>div{overflow:hidden}.expand.open{grid-template-rows:1fr;opacity:1}
 .expand .text{font-size:15px}.expand>div>:last-child{margin-bottom:10px}
+.joins{margin:18px 14px 14px;border-radius:22px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}.joins>div:first-child{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 18px 4px}.joins h3{margin:0;font-size:19px}.joins>.text{padding:0 18px 14px}#log{position:relative}
 .self-note{display:flex;gap:10px;align-items:flex-start;margin:14px 26px 0;padding:12px 16px;border-radius:18px;font-size:15px;line-height:1.4;color:var(--ink);background:light-dark(#fbefd3,#40372a)}.self-note i-con{flex:none;width:20px;height:20px;color:light-dark(#8a5d00,#f0bf55)}.verdict.warn{color:light-dark(#8a5d00,#f0bf55)}.job .self-note,#dlg .self-note{margin-left:0;margin-right:0}.run footer{padding:14px 26px 24px}.run .lanes:last-child{padding-bottom:22px}.note{padding:12px 26px 0}
 @container (max-width:620px){
   .run>header>div:first-child{flex-direction:column-reverse;gap:10px}.run>header,.run footer{padding-left:18px;padding-right:18px}

@@ -18,6 +18,17 @@ const rpc = (method, params = {}, account) => ask('codex', ['app-server'], {
   },
 });
 
+/** El modo que ya tienes en tu Codex (por ejemplo, el rápido). Sin él, OpenAI atiende por la cola normal, que se satura antes. */
+export function tierOf(account, main = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')) {
+  for (const home of [account?.home, main].filter(Boolean)) {
+    try {
+      const m = fs.readFileSync(path.join(home, 'config.toml'), 'utf8').split(/^\s*\[/m)[0].match(/^\s*service_tier\s*=\s*["']([\w-]+)["']/m);
+      if (m) return m[1];
+    } catch { /* sin configuración */ }
+  }
+  return null;
+}
+
 const modelCache = new Map();
 export const codex = {
   id: 'codex',
@@ -39,12 +50,14 @@ export const codex = {
     return models;
   },
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], account, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, fast = true, connections = [], account, onEvent = () => {}, signal }) {
     // Sin la configuración personal: no arrastra tus MCP ni gasta su contexto.
     const args = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-c', 'approval_policy="never"',
       '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-C', cwd, subagents ? '--subagents' : '--no-subagents'];
     if (process.platform === 'win32') args.push('-c', 'windows.sandbox="elevated"');
     args.push('-c', `web_search="${web ? 'live' : 'disabled'}"`);
+    const tier = fast && tierOf(account);
+    if (tier) args.push('-c', `service_tier="${tier}"`);
     const mcp = codexConfig(connections);
     args.push(...mcp.args);
     if (model) args.push('-m', model);
@@ -71,6 +84,8 @@ export const codex = {
           else if (m.type === 'error' && /^Reconnecting/i.test(m.message)) onEvent({ kind: 'tool', text: 'Reconectando con OpenAI…' });
           if (m.type === 'item.started' && it?.type === 'command_execution') onEvent({ kind: 'tool', text: it.command });
           if (m.type === 'item.started' && it?.type === 'mcp_tool_call') onEvent({ kind: 'tool', text: `${it.server} · ${it.tool}` });
+          if (m.type === 'item.completed' && it?.type === 'collab_tool_call' && it.tool === 'spawn_agent' && it.status === 'completed') onEvent({ kind: 'agents', n: 1 });
+          if (m.type === 'item.completed' && it?.type === 'sub_agent_activity' && /complet|fail|interrupt|cancel/.test(it.kind)) onEvent({ kind: 'agents', n: -1 });
           if (m.type === 'item.started' && it?.type === 'web_search') onEvent({ kind: 'tool', text: `Busca en internet ${it.query ?? ''}`.trim() });
           if (m.type === 'item.completed' && it?.type === 'file_change') onEvent({ kind: 'tool', text: `Edita ${(it.changes ?? []).map((c) => c.path).join(', ')}` });
           if (m.type === 'item.completed' && it?.type === 'agent_message') { text = it.text; if (!schema) onEvent({ kind: 'text', text }); }

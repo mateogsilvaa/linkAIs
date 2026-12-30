@@ -29,7 +29,7 @@ test('pedir por chat que pare guarda el progreso sin gastar, y al reanudar sigue
   assert.equal(done.tasks[0].review.approved, true, 'la revisión ve todo el cambio');
 });
 
-test('un trabajo en pausa no impide empezar otro', async (t) => {
+test('un trabajo en pausa no impide empezar otro aparte', async (t) => {
   let block = true;
   const x = await setup(t, { onWrite: (o) => (block ? half(o) : fs.writeFileSync(path.join(o.cwd, 'otro.txt'), 'x')) });
   const a = await x.plan();
@@ -38,7 +38,7 @@ test('un trabajo en pausa no impide empezar otro', async (t) => {
   await x.api('POST', `/api/runs/${a.id}/pause`); await x.reach('paused');
   block = false;
   const b = await x.plan();
-  await x.api('POST', `/api/runs/${b.id}/approve`); await x.reach('ready');
+  await x.api('POST', `/api/runs/${b.id}/approve`, { apart: true }); await x.reach('ready');
   await x.api('POST', `/api/runs/${b.id}/merge`);
   assert.equal((await x.state()).runs.find((r) => r.id === a.id).status, 'paused');
   await x.api('POST', `/api/runs/${a.id}/resume`);
@@ -50,7 +50,7 @@ test('si el modelo está saturado, la tarea pasa a otra IA sin esperar', async (
   const run = await x.plan();
   await x.api('POST', `/api/runs/${run.id}/approve`);
   assert.equal((await x.reach('ready')).tasks[0].provider, 'claude');
-  assert.equal(x.calls.filter((c) => c.id === 'codex' && c.mode === 'write').length, 2, 'una segunda oportunidad');
+  assert.equal(x.calls.filter((c) => c.id === 'codex' && c.mode === 'write').length, 3, 'dos oportunidades más');
   assert.ok((await x.state()).messages.some((m) => /saturado.*pasa a Claude/.test(m.text)));
 });
 

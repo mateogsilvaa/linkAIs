@@ -16,12 +16,12 @@ export const until = async (fn, what) => {
   assert.fail(`No llegó a: ${what}`);
 };
 
-export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], system, login } = {}) {
+export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], system, login, models } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-'));
   const calls = [];
   const fake = (id) => ({
     id,
-    models: async () => (id === 'local' ? [] : [{ id: id === 'codex' ? 'cx' : 'sonnet', isDefault: true, efforts: ['low', 'medium'] }]),
+    models: async () => (id === 'local' ? [] : id === 'codex' && models ? models : [{ id: id === 'codex' ? 'cx' : 'sonnet', isDefault: true, efforts: ['low', 'medium'] }]),
     login: (account) => ({ cmd: id, args: ['login'], env: { home: account.home } }),
     quota: async (account) => ({ plan: 'x', blocked: null, windows: [{ id: 'week', label: 'Semana', pct: pct[id] ?? 10, resetsAt: null }] }),
     run: async (o) => {

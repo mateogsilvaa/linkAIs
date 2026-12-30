@@ -46,18 +46,22 @@ export const claude = {
     const mcpFile = connections.length ? path.join(os.tmpdir(), `aip-${randomUUID()}.json`) : null;
     if (mcpFile) { fs.writeFileSync(mcpFile, JSON.stringify(claudeConfig(connections)), { mode: 0o600 }); args.push('--mcp-config', mcpFile); }
     let result;
+    const helpers = new Set();
     const { code, stderr } = await runJsonl(bin(), args, {
       cwd, input: prompt, signal, env: envOf(account),
       onJson(m) {
         if (m.type === 'assistant') {
           for (const b of m.message?.content ?? []) {
-            if (b.type === 'text' && b.text.trim()) onEvent({ kind: 'text', text: b.text });
+            // Lo que dice un subagente es avance, no el resultado de la tarea.
+            if (b.type === 'text' && b.text.trim()) onEvent({ kind: m.parent_tool_use_id ? 'tool' : 'text', text: b.text });
+            if (b.type === 'tool_use' && b.name === 'Agent') { helpers.add(b.id); onEvent({ kind: 'agents', n: 1 }); }
             if (b.type === 'tool_use' && b.name !== 'StructuredOutput') {
               const i = b.input ?? {};
               onEvent({ kind: 'tool', text: `${b.name} ${i.file_path ?? i.command ?? i.pattern ?? i.description ?? ''}`.trim() });
             }
           }
         }
+        if (m.type === 'user' && Array.isArray(m.message?.content)) for (const b of m.message.content) if (b.type === 'tool_result' && helpers.delete(b.tool_use_id)) onEvent({ kind: 'agents', n: -1 });
         if (m.type === 'system' && m.subtype === 'init') for (const s of m.mcp_servers ?? []) if (s.status === 'failed' || s.status === 'needs-auth') onEvent({ kind: 'text', text: `No se ha podido usar la conexión ${s.name}` });
         if (m.type === 'system' && m.subtype === 'api_retry') onEvent({ kind: 'tool', text: 'Anthropic está saturado. Reintentando…' });
         if (m.type === 'result') result = m;

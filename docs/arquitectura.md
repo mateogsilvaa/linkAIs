@@ -15,7 +15,7 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 3. **Segunda opinión.** Si hay más de una tarea, la otra IA repasa el plan y puede corregirlo. Se puede desactivar.
 4. **Comprobación.** La plataforma valida el plan: máximo de tareas, dependencias circulares, modelos que no existen y conexiones no activadas.
 5. **Tu aprobación.** Antes de aprobar puedes pasar una tarea a otra IA.
-6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea.
+6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea. Dentro de cada tarea que no sea sencilla, la IA reparte el trabajo entre subagentes que van a la vez.
 7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
 8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado.
 
@@ -23,7 +23,7 @@ En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~
 
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
-Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Un trabajo en pausa no impide empezar otro. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
+Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Solo hay un trabajo abierto a la vez: si apruebas un plan con otro en marcha o en pausa, sus tareas se suman detrás. Con uno en pausa también puedes empezar el nuevo aparte. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
 
 ## Quién hace qué
 
@@ -41,7 +41,8 @@ El coordinador decide con estas reglas y con los resultados reales de todos tus 
 
 - **Por plan:** 80 % por defecto en la ventana corta y en la semanal de cada IA. Se lee de tu cuenta, así que incluye lo que gastas fuera de LinkAIs. Se comprueba antes de cada llamada y cada 45 segundos mientras trabaja.
 - **Por proyecto:** tokens por IA en 7 días, sin contar caché. Desactivado por defecto. También se comprueba antes de cada llamada y cada 45 segundos, pero una llamada solo suma sus tokens al terminar, así que puede pasarse.
-- **Si un modelo está saturado:** se prueba una segunda vez y se pasa a otro modelo de la misma IA o, si no queda ninguno, a la otra IA.
+- **Modo rápido de Codex:** si tu `config.toml` tiene `service_tier`, LinkAIs lo usa también. Falla menos por saturación y gasta más cuota. Se puede quitar en cada proyecto.
+- **Si un modelo está saturado:** se prueba dos veces más y se pasa a otro modelo de la misma IA o, si no queda ninguno, a la otra IA.
 - **Al llegar al tope:** la tarea que aún no ha empezado pasa a la otra IA. Si el tope llega a mitad, la otra sigue desde lo que ya estaba hecho. Si ninguna está disponible, el trabajo se pausa.
 - **Si no se puede leer la cuota:** se acepta una lectura de hasta 15 minutos. Si es más antigua, esa IA no se usa.
 
