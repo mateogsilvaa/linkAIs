@@ -47,6 +47,7 @@ export function openDb(file) {
   column('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');
+  column('tasks', 'base_sha', 'TEXT'); // desde dónde empezó: si está, lo hecho a medias se conserva
   column('tasks', 'fixed', 'INTEGER NOT NULL DEFAULT 0');
   column('tasks', 'connections', "TEXT NOT NULL DEFAULT '[]'");
   const all = (sql, ...p) => db.prepare(sql).all(...p).map(parse);

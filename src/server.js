@@ -106,12 +106,12 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'GET /api/projects/:id': (id) => {
       const project = mustProject(id);
-      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id);
+      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id).map((r) => ({ ...r, tasks: db.tasks(r.id) }));
       return {
         queued: db.waiting(project.id),
         project: { ...project, gitdir: undefined, local: !!project.gitdir }, ...orch.busy(project.id),
         messages: db.all('SELECT * FROM messages WHERE project_id=? ORDER BY id DESC LIMIT 200', project.id).reverse(),
-        runs: runs.map((r) => ({ ...r, tasks: db.tasks(r.id) })),
+        runs, activity: orch.doing(runs),
         spent: db.all('SELECT run_id, provider, SUM(fresh_tokens+output_tokens) tokens FROM usage WHERE project_id=? AND run_id IS NOT NULL GROUP BY run_id, provider', project.id),
         usage: db.all(`SELECT provider, role, COUNT(*) calls, SUM(fresh_tokens+output_tokens) tokens FROM usage WHERE project_id=? AND created_at>? GROUP BY provider, role ORDER BY tokens DESC`, project.id, Date.now() - 7 * 864e5),
       };

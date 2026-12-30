@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { runJsonl, ask } from '../proc.js';
+import { runJsonl, ask, killTree } from '../proc.js';
 import { codexConfig } from '../connections.js';
 
 const rpc = (method, params = {}) => ask('codex', ['app-server'], {
@@ -45,12 +45,17 @@ export const codex = {
     let text = '';
     let error;
     let completed = false;
+    let busy = false;
     const usage = { model, fresh: 0, cached: 0, output: 0 };
     try {
       const { code, stderr } = await runJsonl('codex', [...args, '-'], {
         cwd, input: prompt, signal, env: mcp.env,
-        onJson(m) {
+        onJson(m, child) {
           const it = m.item;
+          if (m.type === 'turn.started') onEvent({ kind: 'tool', text: 'Pensando…' });
+          // Con el modelo saturado, Codex espera más de cinco minutos entre intentos sin decir nada: se corta y se cambia de modelo.
+          if (m.type === 'error' && /at capacity|overloaded/i.test(m.message)) { busy = true; killTree(child); }
+          else if (m.type === 'error' && /^Reconnecting/i.test(m.message)) onEvent({ kind: 'tool', text: 'Reconectando con OpenAI…' });
           if (m.type === 'item.started' && it?.type === 'command_execution') onEvent({ kind: 'tool', text: it.command });
           if (m.type === 'item.started' && it?.type === 'mcp_tool_call') onEvent({ kind: 'tool', text: `${it.server} · ${it.tool}` });
           if (m.type === 'item.started' && it?.type === 'web_search') onEvent({ kind: 'tool', text: `Busca en internet ${it.query ?? ''}`.trim() });
@@ -66,6 +71,7 @@ export const codex = {
           if (m.type === 'error') error ??= m.message;
         },
       });
+      if (!completed && (busy || /at capacity|overloaded/i.test(error ?? ''))) throw Object.assign(new Error('Codex: el modelo está saturado'), { usage, busy: true });
       if (!completed || code !== 0) throw Object.assign(new Error(`Codex: ${error ?? (stderr || `código ${code}`)}`), { usage });
       let json;
       if (schema) {

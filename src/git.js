@@ -204,6 +204,9 @@ export async function commitAll(wt, message) {
   return git(wt, 'rev-parse', 'HEAD');
 }
 
+/** Tras un cierre brusco git puede dejar su cerrojo puesto. En una copia de trabajo no lo usa nadie más. */
+export const unlock = async (wt) => fs.rmSync(path.join(await git(wt, 'rev-parse', '--absolute-git-dir'), 'index.lock'), { force: true });
+
 // Solo se usa en copias creadas por la plataforma: descarta lo que dejó a medias un intento interrumpido.
 export async function resetWorktree(wt, repo) {
   await git(wt, 'reset', '--hard');

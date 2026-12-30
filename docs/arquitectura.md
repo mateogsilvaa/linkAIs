@@ -87,6 +87,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/remote.js` | Acceso desde el móvil: enlace, códigos, móviles vinculados y arranque con Windows |
 | `src/db.js`, `src/config.js`, `src/proc.js` | Base de datos, valores por defecto y procesos |
 | `public/` | Panel: `app.js` (pantallas), `motion.js` (animaciones), `phone.js` (móvil y mensajes sin conexión), `tour.js` (tutorial), `qr.js`, `sw.js` (copia de la app en el móvil), `dom.js`, `icons.js`, `style.css` |
+| `src/update.js` | Recarga la pantalla y reinicia el motor cuando hay una versión nueva |
 | `app/` | Ventana en Rust y su compilación |
 | `test/` | Pruebas con IAs simuladas, sin gastar cuota |
 | `web/` | Página de presentación, sin dependencias. `lib.js` sale de `public/`: tras cambiar `motion.js`, `icons.js` o `dom.js`, ejecuta `node web/build.mjs` |

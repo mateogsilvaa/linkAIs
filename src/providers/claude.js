@@ -57,6 +57,7 @@ export const claude = {
           }
         }
         if (m.type === 'system' && m.subtype === 'init') for (const s of m.mcp_servers ?? []) if (s.status === 'failed' || s.status === 'needs-auth') onEvent({ kind: 'text', text: `No se ha podido usar la conexión ${s.name}` });
+        if (m.type === 'system' && m.subtype === 'api_retry') onEvent({ kind: 'tool', text: 'Anthropic está saturado. Reintentando…' });
         if (m.type === 'result') result = m;
       },
     }).finally(() => { if (mcpFile) fs.rmSync(mcpFile, { force: true }); });
@@ -76,7 +77,7 @@ export const claude = {
       usage.output = per.reduce((a, x) => a + x.outputTokens, 0);
     }
     if (result.is_error || (schema && !result.structured_output)) {
-      throw Object.assign(new Error(`Claude: ${result.result || result.subtype || stderr || 'error desconocido'}`), { usage });
+      throw Object.assign(new Error(`Claude: ${result.result || result.subtype || stderr || 'error desconocido'}`), { usage, busy: !!result.is_error && /\b529\b|overloaded/i.test(result.result ?? '') });
     }
     return { text: result.result ?? '', json: result.structured_output, usage };
   },

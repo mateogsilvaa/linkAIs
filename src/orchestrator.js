@@ -7,7 +7,16 @@ import { discover } from './connections.js';
 class Paused extends Error {}
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}\n[…recortado]` : s ?? '');
 const NAMES = { claude: 'Claude', codex: 'Codex', local: 'IA local' };
+const STATUS = { proposed: 'espera el visto bueno', running: 'en marcha', paused: 'en pausa, con su progreso guardado', ready: 'terminado, sin integrar', merged: 'integrado', discarded: 'descartado', continued: 'sigue en otro trabajo' };
 const other = (id) => (id === 'claude' ? 'codex' : 'claude');
+
+/** Otro modelo de la misma IA: primero de la misma gama, después el recomendado. */
+export const spare = (models, tried) => {
+  const rest = models.filter((m) => !tried.includes(m.id)), tier = (id) => id?.split('-').at(-1);
+  return rest.find((m) => tier(m.id) === tier(tried[0])) ?? rest.find((m) => m.isDefault) ?? rest[0];
+};
+/** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
+export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
 export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 45_000, connections = discover }) {
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
@@ -15,6 +24,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
   const active = new Map(); // runId -> AbortController
   const chatting = new Map(); // projectId -> AbortController
   const search = providers.local?.embed && createSearch({ db, embed: (i, s) => providers.local.embed(i, s) });
+  const doing = new Map(); // tarea -> qué está haciendo, para quien abra la app a mitad
+  let closing = false;
   const locks = new Set(); // proyectos con una operación de git en curso
   const changed = (projectId) => emit({ type: 'changed', projectId });
   const say = (projectId, author, text, extra = {}) => {
@@ -26,7 +37,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
 
   // Al arrancar: lo que quedó en marcha se cortó con el proceso anterior.
   for (const r of db.all("SELECT * FROM runs WHERE status='running'")) {
-    db.update('runs', r.id, { status: 'paused', error: 'La plataforma se cerró mientras trabajaba.' });
+    db.update('runs', r.id, { status: 'paused', error: 'La plataforma se cerró mientras trabajaba. Lo que llevaba hecho sigue ahí.' });
     for (const t of db.tasks(r.id)) if (t.status === 'running') db.update('tasks', t.id, { status: 'pending' });
   }
 
@@ -42,14 +53,39 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
   }
 
   /** Ejecuta una IA registrando su consumo y cortándola si llega al tope a mitad de trabajo. */
-  async function call(providerId, opts, { project, run, task, role, signal }) {
+  async function call(providerId, opts, ctx) {
+    const { project, task, role, signal } = ctx, tried = [];
+    for (let again = false; ;) {
+      try { return await once(providerId, opts, ctx); } catch (e) {
+        if (!e.busy || signal?.aborted) throw e;
+        // Las saturaciones suelen durar segundos: una segunda oportunidad y, si no, otro modelo.
+        if (!again) { again = true; await new Promise((r) => setTimeout(r, Math.min(4000, pollMs))); continue; }
+        const models = await providers[providerId].models().catch(() => []);
+        const now = opts.model || models.find((m) => m.isDefault)?.id;
+        tried.push(now);
+        const next = spare(models, tried);
+        if (!next || tried.length > 3) throw Object.assign(new Paused(`${NAMES[providerId]} está saturado ahora mismo. Reanuda dentro de un rato.`), { busy: true });
+        say(project.id, 'system', `${now ?? NAMES[providerId]} está saturado. Sigo con ${next.id}.`);
+        opts = { ...opts, model: next.id, effort: next.efforts.includes(opts.effort) ? opts.effort : undefined };
+        if (task && ['hacer', 'corregir'].includes(role)) setTask(ctx.run, task, { model: next.id, effort: opts.effort ?? '' });
+      }
+    }
+  }
+  async function once(providerId, opts, { project, run, task, role, signal }) {
     const reason = await blockedReason(providerId, project);
     if (reason) throw new Paused(reason);
     const ctl = new AbortController();
     const onAbort = () => ctl.abort(signal.reason);
     if (signal?.aborted) throw signal.reason;
     signal?.addEventListener('abort', onAbort, { once: true });
+    let heard = Date.now(), said = '';
+    const tell = (text, kind) => {
+      if (task) doing.set(task.id, `${NAMES[providerId]}: ${text}`);
+      emit({ type: 'activity', projectId: project.id, runId: run?.id, taskId: task?.id, provider: providerId, role, kind, text });
+    };
     const poll = setInterval(async () => {
+      const mins = Math.floor((Date.now() - heard) / 60_000);
+      if (mins >= 3) tell(`Sin novedades desde hace ${mins} min. Lo último: ${said || 'empezar'}`, 'tool');
       const r = await blockedReason(providerId, db.project(project.id), pollMs / 2).catch(() => null);
       if (r) ctl.abort(new Paused(r));
     }, pollMs);
@@ -60,7 +96,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     try {
       const r = await providers[providerId].run({
         ...opts, model: opts.model || undefined, effort: opts.effort || undefined, signal: ctl.signal,
-        onEvent: (e) => emit({ type: 'activity', projectId: project.id, runId: run?.id, taskId: task?.id, provider: providerId, role, kind: e.kind, text: clip(e.text, 400) }),
+        onEvent: (e) => { heard = Date.now(); said = clip(e.text, 400); if (e.kind === 'text' && task) task.last = clip(e.text, 3000); tell(said, e.kind); },
       });
       record(r.usage);
       return r;
@@ -69,6 +105,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       throw e;
     } finally {
       clearInterval(poll);
+      if (task) doing.delete(task.id);
       signal?.removeEventListener('abort', onAbort);
       changed(project.id);
     }
@@ -89,7 +126,9 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         provider = (usable.find((x) => x.id === 'codex') ?? usable.find((x) => x.id === 'claude') ?? byId.codex ?? squad[0]).id;
       }
       const model = byId[provider].models.find((m) => m.id === t.model) ?? byId[provider].models.find((m) => m.isDefault || m.id === 'sonnet') ?? byId[provider].models[0];
-      return { ...t, provider, model: model?.id ?? '', effort: model?.efforts.includes(t.effort) ? t.effort : '', depends_on: [...new Set(t.depends_on)].filter((k) => keys.has(k) && k !== t.key),
+      return { ...t, provider, model: model?.id ?? '', effort: model?.efforts.includes(t.effort) ? t.effort : '',
+        // En lo difícil puede repartir trabajo siempre, aunque el plan no se acuerde de decirlo.
+        subagents: provider !== 'local' && (!!t.subagents || ['high', 'xhigh', 'max'].includes(t.effort)), depends_on: [...new Set(t.depends_on)].filter((k) => keys.has(k) && k !== t.key),
         connections: provider === 'local' ? [] : [...new Set(t.connections ?? [])].filter((c) => project.settings.connections.includes(c)) };
     });
     const done = new Set();
@@ -123,6 +162,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     chatting.set(projectId, ctl);
     say(projectId, 'user', text);
     try {
+      const running = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
+      if (running && wantsStop(text)) return stop(running);
       const squad = await team(project);
       const free = (id) => squad.some((t) => t.id === id && !t.blocked);
       const lead = [project.settings.coordinator, other(project.settings.coordinator)].find(free);
@@ -148,9 +189,17 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const { json } = await call(lead, {
         cwd, mode: 'read', schema: P.COORDINATOR_SCHEMA, effort: 'medium', web: project.settings.web,
         model: lead === project.settings.coordinator ? project.settings.coordinatorModel : undefined,
-        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, runs: runs.map((r) => `- «${r.title}» (${r.status}): ${clip(r.summary, 300)}`).join('\n') + (ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
+        prompt: P.coordinatorPrompt({ project, history, team: squad, hints, record, runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}): ${clip(r.summary, 300)}`).join('\n') + (ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') }),
       }, ctx);
       for (const m of (json.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), lead);
+      if (json.action === 'parar' || json.action === 'reanudar') {
+        const live = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", projectId);
+        const held = !live && db.get("SELECT * FROM runs WHERE project_id=? AND status='paused' ORDER BY id DESC", projectId);
+        say(projectId, lead, json.reply);
+        if (json.action === 'parar' && live) stop(live);
+        if (json.action === 'reanudar' && held) void work(held);
+        return;
+      }
       if (!json.has_plan) return say(projectId, lead, json.reply);
       let plan = normalizePlan(json.plan, project, squad);
       say(projectId, lead, json.reply);
@@ -212,23 +261,36 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     if (links.length < names.length) throw new Paused(`Faltan conexiones para «${task.title}»: ${names.filter((n) => !links.some((l) => l.name === n)).join(', ')}. Actívalas en Ajustes y reanuda.`);
     setTask(run, task, { status: 'running', error: null, started_at: Date.now(), finished_at: null });
     const write = task.kind === 'write';
-    if (write) await G.resetWorktree(run.worktree, project.path);
-    const sha = await G.git(run.worktree, 'rev-parse', 'HEAD');
+    // Si se paró a medias, lo que hizo sigue en la copia y se continúa desde ahí.
+    const resumed = write && !!task.base_sha;
+    if (write) await G.unlock(run.worktree);
+    if (write && !resumed) await G.resetWorktree(run.worktree, project.path);
+    const sha = task.base_sha ?? await G.git(run.worktree, 'rev-parse', 'HEAD');
+    if (write && !resumed) setTask(run, task, { base_sha: sha });
     const all = db.tasks(run.id);
     const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
     const extra = await G.extras(project.path, run.worktree);
     const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: links, readAlso: extra ? project.path : undefined };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const r = await call(task.provider, { ...opts, prompt: P.taskPrompt({ project, run, task, previous, left: extra }) }, ctx);
+    const ask = () => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, left: extra, resumed: resumed && { sha, notes: task.result } }) });
+    let r;
+    try { r = await call(task.provider, ask(), ctx); } catch (e) {
+      const alt = other(task.provider);
+      if (!e.busy || signal.aborted || await blockedReason(alt, project)) throw e;
+      say(project.id, 'system', `${NAMES[task.provider]} está saturado. «${task.title}» pasa a ${NAMES[alt]}.`);
+      setTask(run, task, { provider: alt, model: alt === 'claude' ? 'sonnet' : '', effort: '' });
+      r = await call(alt, ask(), ctx);
+    }
     setTask(run, task, { result: r.text });
     let rev = null;
-    if (write && (await G.commitAll(run.worktree, task.title)) && task.needs_review) {
+    if (write) await G.commitAll(run.worktree, task.title);
+    if (write && (await G.git(run.worktree, 'rev-parse', 'HEAD')) !== sha && task.needs_review) {
       try {
         rev = await review(run, task, project, sha, signal);
         setTask(run, task, { review: rev });
         if (!rev.approved && rev.issues.length) {
           setTask(run, task, { fixed: true });
-          const f = await call(task.provider, { ...opts, prompt: P.fixPrompt({ task, issues: rev.issues }) }, { ...ctx, role: 'corregir' });
+          const f = await call(task.provider, { ...opts, model: task.model, effort: task.effort, prompt: P.fixPrompt({ task, issues: rev.issues }) }, { ...ctx, role: 'corregir' });
           setTask(run, task, { result: `${r.text}\n\n**Tras la revisión:** ${f.text}` });
           if (await G.commitAll(run.worktree, `Corrige: ${task.title}`)) rev = await review(run, task, project, sha, signal);
         }
@@ -242,10 +304,22 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
     setTask(run, task, { status: 'done', review: rev, finished_at: Date.now() });
   }
 
+  /** Guarda lo que una tarea llevaba hecho. Devuelve cuántos archivos, o null si no hay nada que guardar. */
+  async function keep(run, task) {
+    if (task.kind !== 'write' || !task.base_sha) return null;
+    if (task.last && task.last !== task.result) setTask(run, task, { result: task.last });
+    if (closing) return null; // no da tiempo: los archivos se quedan en la copia y se guardan al seguir
+    await G.commitAll(run.worktree, `A medias: ${task.title}`);
+    const list = await G.git(run.worktree, 'diff', '--name-only', task.base_sha, 'HEAD');
+    return list ? list.split('\n').length : 0;
+  }
+  const stop = (run) => active.get(run.id)?.abort(new Paused('Lo has parado tú.'));
+
   async function work(run) {
     let project = db.project(run.project_id);
     const ctl = new AbortController();
     active.set(run.id, ctl);
+    let saved = null;
     setRun(run, { status: 'running', error: null });
     try {
       for (;;) {
@@ -260,6 +334,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         const results = await Promise.allSettled(batch.map(async (t) => {
           try { await execute(run, t, project, ctl.signal); } catch (e) {
             const soft = e instanceof Paused || ctl.signal.aborted;
+            const n = await keep(run, t).catch(() => null);
+            if (n != null) saved = (saved ?? 0) + n;
             setTask(run, t, { status: soft ? 'pending' : 'failed', error: soft ? null : e.message });
             throw e;
           }
@@ -274,7 +350,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       say(project.id, 'system', `«${run.title}» está terminado.${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''} Mira los cambios y decide si los integras.`, { run_id: run.id });
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
-      say(project.id, 'system', `«${run.title}» está en pausa: ${e.message}`, { run_id: run.id });
+      const kept = saved == null ? '' : saved ? ` El progreso está guardado (${saved} ${saved === 1 ? 'archivo' : 'archivos'}): al reanudar sigue donde estaba.` : ' Aún no había cambios en los archivos. Puedes reanudarlo cuando quieras.';
+      say(project.id, 'system', `«${run.title}» está en pausa. ${e.message}${kept}`, { run_id: run.id });
     } finally { active.delete(run.id); changed(run.project_id); }
   }
 
@@ -292,6 +369,7 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
 
   return {
     chat, work, normalizePlan,
+    doing: (runs) => Object.fromEntries(runs.flatMap((r) => r.tasks).filter((t) => doing.has(t.id)).map((t) => [t.id, doing.get(t.id)])),
     busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, since: c?.since ?? null }; },
     async improve(projectId, text) {
       const project = db.project(projectId);
@@ -320,8 +398,8 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
       const run = need(id, 'proposed');
       return locked(run.project_id, async () => {
         const project = db.project(run.project_id);
-        const open = db.get("SELECT * FROM runs WHERE project_id=? AND status IN ('running','paused')", project.id);
-        if (open) throw new Error(`Antes termina o descarta «${open.title}».`);
+        const open = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", project.id);
+        if (open) throw new Error(`«${open.title}» está en marcha. Páusalo antes: su progreso se guarda.`);
         const ready = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", project.id);
         if (ready) {
           // Continúa sobre el resultado que aún no se ha integrado.
@@ -337,8 +415,12 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         void work(run);
       });
     },
-    resume: (id) => { void work(need(id, 'paused')); },
-    pause: (id) => { need(id, 'running'); active.get(id)?.abort(new Paused('Lo has parado tú.')); },
+    resume: (id) => {
+      const run = need(id, 'paused'), open = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", run.project_id);
+      if (open) throw new Error(`«${open.title}» está en marcha. Páusalo antes: su progreso se guarda.`);
+      void work(run);
+    },
+    pause: (id) => stop(need(id, 'running')),
     reject: (id) => { const run = need(id, 'proposed'); setRun(run, { status: 'discarded' }); },
     diff: async (id) => {
       const run = need(id, 'ready', 'paused');
@@ -363,6 +445,6 @@ export function createOrchestrator({ db, providers, quota, emit, home, pollMs = 
         say(project.id, 'system', `«${run.title}» se ha descartado. El proyecto no ha cambiado.`);
       });
     },
-    shutdown: () => { for (const c of [...active.values(), ...chatting.values()]) c.abort(new Paused('La plataforma se ha cerrado.')); },
+    shutdown: () => { closing = true; for (const c of [...active.values(), ...chatting.values()]) c.abort(new Paused('La plataforma se ha cerrado.')); },
   };
 }

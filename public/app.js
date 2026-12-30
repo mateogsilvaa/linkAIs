@@ -184,7 +184,7 @@ function taskCard(r, t) {
       h('div', { class: `task ${editable ? 'drag' : ''}`, key: 'c', ...drag },
         h('button', { class: 'task-head', 'aria-expanded': String(open), onclick: (e) => { if (!dragged(e.currentTarget.parentNode)) toggle(key)(); } },
           h('span', { class: 'who' }, h('b', {}, t.title), h('small', {}, h('strong', { class: t.provider }, NAMES[t.provider]), ` · ${meta}`)), icon(open ? 'up' : 'down')),
-        t.status === 'running' && h('div', { class: 'act' }, h('span', { 'data-act': t.id }, activity[t.id] ?? 'Empezando…'), t.started_at && h('time-run', { since: t.started_at })),
+        t.status === 'running' && h('div', { class: 'act' }, h('span', { 'data-act': t.id }, activity[t.id] ?? S.data.activity?.[t.id] ?? 'Empezando…'), t.started_at && h('time-run', { since: t.started_at })),
         t.connections?.length > 0 && h('div', { class: 'uses' }, t.connections.map((c) => h('span', { title: 'Podrá usar esta conexión, también para hacer cambios' }, icon('link'), c))),
         t.error && h('p', { class: 'bad' }, t.error),
         t.review && h('p', { class: `verdict ${!t.review.approved ? 'bad' : selfReviewed(t) ? 'warn' : 'ok'}` }, icon(t.review.approved && !selfReviewed(t) ? 'check' : 'bang'), t.review.incomplete ? 'Revisión sin terminar' : selfReviewed(t) ? `Autorrevisión: ${NAMES[t.review.by]} ${t.review.approved ? 'aprueba su propio trabajo' : 've problemas en su propio trabajo'}` : t.review.approved ? `Visto bueno de ${NAMES[t.review.by]}` : `${NAMES[t.review.by]} ve problemas`),
@@ -207,7 +207,7 @@ function runBody(r) {
   const b = (l, ic, f, cls) => btn(l, ic, f, { cls, key: `${l}${r.id}` });
   const actions = {
     proposed: () => [b('Aprobar y empezar', 'play', async () => { burst(34); try { await post('approve'); } finally { S.prep = null; renderChat(); } }), b('Rechazar', 'close', () => post('reject'), 'quiet')],
-    running: () => [b('Pausar', 'pause', () => post('pause'), 'quiet')],
+    running: () => [b('Parar y guardar', 'pause', () => post('pause'), 'quiet')],
     paused: () => [b('Reanudar', 'play', () => post('resume')), b('Ver cambios', 'open', () => diffDialog(r), 'quiet'), drop()],
     ready: () => [b('Ver cambios', 'open', () => diffDialog(r)), holdBtn('Integrar', 'merge', async (x, y) => { await post('merge'); particles(x, y, [COLORS.claude, COLORS.codex, COLORS.ok], 90); }, 'Los cambios pasan a la rama principal de tu proyecto.', 'go'), drop()],
   }[r.status]?.() ?? [];

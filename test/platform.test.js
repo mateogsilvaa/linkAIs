@@ -89,7 +89,7 @@ test('si una IA llega al tope, la tarea pasa a la otra; si llegan las dos, se pa
   await x.reach('ready');
 });
 
-test('el tope corta una tarea a medias y descarta lo incompleto al reanudar', async (t) => {
+test('el tope corta una tarea a medias y al reanudar sigue con lo que había', async (t) => {
   let block = true;
   const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => {
     if (!block) return fs.writeFileSync(path.join(o.cwd, 'bueno.txt'), 'x');
@@ -107,7 +107,8 @@ test('el tope corta una tarea a medias y descarta lo incompleto al reanudar', as
   await x.reach('ready');
   const { stat } = await x.api('GET', `/api/runs/${run.id}/diff`);
   assert.match(stat, /bueno/);
-  assert.doesNotMatch(stat, /a-medias/);
+  assert.match(stat, /a-medias/);
+  assert.match(x.calls.at(-1).prompt, /se paró a medias/);
 });
 
 test('tope de tokens por proyecto', async (t) => {
