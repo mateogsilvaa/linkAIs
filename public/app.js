@@ -187,13 +187,13 @@ function taskCard(r, t) {
       editable && h('span', { class: `under ${alt} ${dir < 0 ? 'right' : 'left'}`, 'aria-hidden': 'true' }, icon('swap'), `Para ${NAMES[alt]}`),
       h('div', { class: `task ${editable ? 'drag' : ''}`, key: 'c', ...drag },
         h('button', { class: 'task-head', 'aria-expanded': String(open), onclick: (e) => { if (!dragged(e.currentTarget.parentNode)) toggle(key)(); } },
-          h('span', { class: 'who' }, h('b', {}, t.title), h('small', {}, h('strong', { class: t.provider }, NAMES[t.provider]), ` · ${meta}`)), icon(open ? 'up' : 'down')),
+          h('span', { class: 'who' }, h('b', {}, t.title), h('small', {}, h('strong', { class: t.provider }, (r.status !== 'proposed' && t.who) || NAMES[t.provider]), meta && ` · ${meta}`)), icon(open ? 'up' : 'down')),
         t.status === 'running' && h('div', { class: 'act' }, h('span', { 'data-act': t.id }, activity[t.id] ?? S.data.activity?.[t.id] ?? 'Empezando…'), t.started_at && h('time-run', { since: t.started_at })),
         t.connections?.length > 0 && h('div', { class: 'uses' }, t.connections.map((c) => h('span', { title: 'Podrá usar esta conexión, también para hacer cambios' }, icon('link'), c))),
         t.error && h('p', { class: 'bad' }, t.error),
         t.review && h('p', { class: `verdict ${!t.review.approved ? 'bad' : selfReviewed(t) ? 'warn' : 'ok'}` }, icon(t.review.approved && !selfReviewed(t) ? 'check' : 'bang'), t.review.incomplete ? 'Revisión sin terminar' : selfReviewed(t) ? `Autorrevisión: ${NAMES[t.review.by]} ${t.review.approved ? 'aprueba su propio trabajo' : 've problemas en su propio trabajo'}` : t.review.approved ? `Visto bueno de ${NAMES[t.review.by]}` : `${NAMES[t.review.by]} ve problemas`),
         expander(key, [
-          t.reason && h('p', { class: 'why' }, t.reason), h('h4', {}, 'Encargo'), md(t.instructions),
+          t.reason && h('p', { class: 'why' }, t.reason), t.files?.length > 0 && h('p', { class: 'zone' }, 'Su zona: ', t.files.map((f) => h('code', {}, f))), h('h4', {}, 'Encargo'), md(t.instructions),
           t.result && [h('h4', {}, 'Resultado'), md(t.result)],
           t.review && [h('h4', {}, selfReviewed(t) ? 'Autorrevisión' : 'Revisión'), md([t.review.incomplete, t.review.self && `${t.review.self}. Por eso no la ha revisado la otra IA.`, t.review.summary, ...(t.review.issues ?? []).map((i) => `- ${i}`)].filter(Boolean).join('\n'))],
           t.finished_at && t.started_at && h('p', { class: 'mute' }, 'Tardó ', h('time-run', { since: t.started_at, until: t.finished_at })),
@@ -204,6 +204,29 @@ const tokensOf = (r) => S.data.spent?.filter((s) => s.run_id === r.id).reduce((a
 const last = { x: 0, y: 0 };
 addEventListener('pointerdown', (e) => { last.x = e.clientX; last.y = e.clientY; }, true);
 const burst = (n) => particles(last.x || innerWidth / 2, last.y || innerHeight / 2, [COLORS.claude, COLORS.codex, COLORS.ok], n);
+/* El tablón: lo que se dicen las IAs mientras trabajan. Tú también puedes escribir. */
+const clock = (ms) => new Date(ms).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+function boardForm() {
+  const input = h('input', { name: 'text', id: 'board-text', maxlength: 1500, autocomplete: 'off', placeholder: 'Escribe al equipo', 'aria-label': 'Escribe en el tablón' });
+  return h('form', { class: 'say', key: 'say', 'data-static': true, onsubmit: attempt(async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    try { await api('POST', `/api/projects/${S.id}/board`, { text }); } catch (x) { input.value = text; throw x; }
+    await loadState();
+  }) }, input, h('button', { class: 'round small', 'aria-label': 'Publicar' }, icon('send')));
+}
+function boardView(r) {
+  const posts = r.board ?? [], live = r.status === 'running', key = `b${r.id}`, all = S.open.has(key), few = live ? 5 : 2;
+  if (!posts.length && !live) return null;
+  const shown = all ? posts : posts.slice(-few), more = posts.length > few;
+  return h('section', { class: 'board', key: 'board', 'aria-label': 'Tablón' },
+    h('header', { key: 'bh' }, h('h3', {}, 'Tablón'), more && h('button', { type: 'button', class: 'text-btn', 'aria-expanded': String(all), onclick: toggle(key) }, all ? 'Ver menos' : `Ver los ${posts.length}`)),
+    posts.length ? h('ol', { key: 'bl' }, shown.map((p) => h('li', { class: `${p.author} ${p.kind}`, key: `p${p.id}` }, h('p', { class: 'by' }, h('b', {}, p.author === 'user' ? 'Tú' : p.who), h('time', {}, clock(p.created_at))), md(p.text))))
+      : h('p', { class: 'mute', key: 'be' }, 'Aquí se hablan mientras trabajan. Aún no han escrito nada.'),
+    live && boardForm());
+}
 function runBody(r) {
   const post = async (a) => { await api('POST', `/api/runs/${r.id}/${a}`); await loadState(); };
   const askDrop = 'Se borran la rama y los cambios de las IAs, y no se pueden recuperar. Tu proyecto no cambia.';
@@ -222,6 +245,8 @@ function runBody(r) {
   const both = new Set(r.tasks.map((t) => t.provider)).size > 1 || r.status === 'proposed';
   return [
     h('ol', { class: `lanes ${both ? '' : 'solo'}`, key: 'lanes' }, r.tasks.map((t) => taskCard(r, t))),
+    boardView(r),
+    ['ready', 'merged'].includes(r.status) && r.proof?.bad && h('p', { class: 'self-note', key: 'pf', role: 'note' }, icon('bang'), h('span', {}, h('b', {}, 'Las pruebas fallan. '), `«${r.proof.text}» pasaba antes de este trabajo y ahora no. Mira bien los cambios antes de integrar.`)),
     r.status === 'ready' && r.trouble && h('div', { class: 'self-note', key: 'tr', role: 'alert' }, icon('bang'), h('span', {}, h('b', {}, 'No se ha podido integrar. '), r.error, r.trouble === 'permisos' && (AWAY ? ' Se arregla desde tu ordenador.' : ' Al arreglarlo, Windows te pedirá permiso de administrador.'))),
     r.error && r.status === 'paused' && !r.tasks.some((t) => t.error === r.error) && h('p', { class: 'bad note', key: 'err' }, r.error),
     selfNote(r),
@@ -299,6 +324,7 @@ function goalDialog(text = '') {
     h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('play'), h('span', {}, 'Empezar')), cancel())));
   area.focus();
 }
+const both = (r) => r.tasks.filter((t) => t.status === 'running').length;
 function renderJob() {
   const goal = S.tab === 'chat' && S.data?.project.goal, r = S.tab === 'chat' && openJob(), card = r && cardOf(r);
   const push = goal && goal.state !== 'done';
@@ -311,7 +337,7 @@ function renderJob() {
   const n = r.tasks.filter((t) => t.status === 'done').length;
   morphKids($('job'), [h('button', { type: 'button', key: 'b', onclick: () => cardOf(r)?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }) },
     h('span', { class: 'lamp', key: 'l' }, r.status === 'running' ? ring(n / (r.tasks.length || 1) * 100, null, 'codex') : icon({ proposed: 'bang', paused: 'pause', ready: 'check' }[r.status])),
-    h('span', { class: 'who', key: 'w' }, h('b', {}, r.title), h('small', {}, r.trouble && r.status === 'ready' ? 'No se ha podido integrar' : r.status === 'running' ? `Trabajando, ${n} de ${r.tasks.length} tareas` : RUN[r.status])),
+    h('span', { class: 'who', key: 'w' }, h('b', {}, r.title), h('small', {}, r.trouble && r.status === 'ready' ? 'No se ha podido integrar' : r.status === 'running' ? `${both(r) > 1 ? `${both(r)} a la vez` : 'Trabajando'}, ${n} de ${r.tasks.length} tareas` : RUN[r.status])),
     h('span', { class: 'go', key: 'g' }, r.status === 'proposed' ? 'Ver plan' : 'Ver trabajo'))]);
 }
 function runCard(r) {
@@ -323,7 +349,7 @@ function runCard(r) {
 }
 
 /* Conversación */
-const STEPS = { all: [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Segunda opinión']], local: [['buscar', 'Buscar archivos'], ['pensar', 'Contesta la IA local']], context: [['buscar', 'Buscar archivos'], ['pensar', 'Escribir el contexto']], goal: [['buscar', 'Mirar el proyecto'], ['pensar', 'Ver qué falta'], ['opinar', 'Lo comprueba la otra IA']] };
+const STEPS = { all: [['buscar', 'Buscar archivos'], ['pensar', 'Preparar respuesta'], ['opinar', 'Debatir el reparto']], local: [['buscar', 'Buscar archivos'], ['pensar', 'Contesta la IA local']], context: [['buscar', 'Buscar archivos'], ['pensar', 'Escribir el contexto']], goal: [['buscar', 'Mirar el proyecto'], ['pensar', 'Ver qué falta'], ['opinar', 'Debatir con la otra IA']] };
 /** Lo que la IA local ha preparado para las grandes. Se lee, se corrige y se decide si lo usan. */
 function contextCard(m) {
   const save = (b) => api('POST', `/api/projects/${S.id}/context`, { message: m.id, ...b }).then(() => loadState()), key = `c${m.id}`, open = S.open.has(key);
@@ -364,7 +390,7 @@ function renderChat(bottom) {
         idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir '), h('button', { class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Ver qué puedes hacer'))), phone.offer()].filter(Boolean);
     }
     if (S.data.chatting && !S.offline) {
-      const STAGES = STEPS[S.data.kind ?? 'all'], at = Math.max(0, STAGES.findIndex(([s]) => s === S.data.stage));
+      const STAGES = STEPS[S.data.kind ?? 'all'], at = Math.max(0, STAGES.findIndex(([s]) => s === (S.data.stage === 'cerrar' ? 'opinar' : S.data.stage)));
       items.push(h('div', { class: 'thinking', key: 'think', 'data-flip': true },
         h('ol', {}, STAGES.map(([s, label], i) => h('li', { key: s, class: i < at ? 'done' : i === at ? 'now' : '' }, h('i'), label))),
         h('div', { class: 'act' }, h('span', { 'data-act': 'chat' }, activity.chat ?? 'Leyendo el proyecto…'), S.data.since && h('time-run', { since: S.data.since }))));
@@ -703,7 +729,7 @@ function settingsForm(p) {
     const f = new FormData(e.target);
     save.disabled = true; msg.textContent = '';
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), auto: f.has('auto'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
+      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), parallel: f.get('parallel'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), auto: f.has('auto'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
       if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
     } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
@@ -712,7 +738,8 @@ function settingsForm(p) {
   many.length > 0 && h('div', { class: 'two' }, many.map((id) => field(`Cuenta de ${NAMES[id]}`, 'La que usa este proyecto.', h('select', { name: `acc-${id}`, id: `s-acc-${id}` }, [...(S.quota[id].accounts ?? []), ...((S.quota[id].accounts ?? []).some((a) => a.id === (s.accounts?.[id] ?? 'main')) ? [] : [{ id: s.accounts[id], name: 'Ya no existe: elige otra' }])].map((a) => h('option', { value: a.id, selected: a.id === (s.accounts?.[id] ?? 'main') }, a.name)))))),
   h('div', { class: 'two' }, field('Tokens de Claude por semana', '0 = sin tope propio.', n('tc', s.weeklyTokens.claude, 0, 1e9)), field('Tokens de Codex por semana', '0 = sin tope propio.', n('tx', s.weeklyTokens.codex, 0, 1e9))),
   h('p', { class: 'mute' }, 'Se comprueba antes de cada llamada: la que esté en marcha puede pasarse.'),
-  h('div', { class: 'two' }, field('Máximo de tareas por plan', null, n('maxTasks', s.maxTasks, 1, 20)), sw('second', s.secondOpinion, 'Segunda opinión', 'La otra IA repasa cada plan.')),
+  h('div', { class: 'two' }, field('Escriben a la vez', 'De 1 a 5. Cada una en su copia. Más van antes, pero gastan más.', n('parallel', s.parallel ?? 3, 1, 5)), field('Máximo de tareas por plan', 'Las que no caben a la vez esperan su turno.', n('maxTasks', s.maxTasks, 1, 20))),
+  sw('second', s.secondOpinion, 'Debatir el reparto', 'Antes de empezar, una propone, la otra contesta y la primera cierra. Quita rodeos y gasta poco.'),
   field('Notas para las IAs', 'Tecnologías, estilo, cosas que no deben tocar…', h('textarea', { name: 'notes', id: 's-notes', rows: 4, maxlength: 8000, value: s.notes })),
   sw('auto', s.auto, 'Aprobar todo solo', 'Los planes empiezan sin preguntarte y lo que pasa la revisión se integra en tu carpeta. Lo que no la pasa, te espera.'),
   sw('fast', s.fast !== false, 'Modo rápido de Codex', 'Si lo tienes puesto en tu Codex, LinkAIs también lo usa: falla menos por saturación, pero gasta más cuota.'),

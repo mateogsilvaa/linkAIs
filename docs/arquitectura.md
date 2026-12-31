@@ -12,11 +12,11 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 
 1. **Mensaje.** La IA local de búsqueda señala hasta 8 archivos relacionados, si está disponible.
 2. **Plan.** El coordinador (Claude Sonnet por defecto) lee el proyecto sin poder modificarlo. Contesta o propone tareas, cada una con IA, modelo, esfuerzo, subagentes, dependencias, conexiones y motivo.
-3. **Segunda opinión.** Si hay más de una tarea, la otra IA repasa el plan y puede corregirlo. Se puede desactivar.
+3. **Debate.** Si hay más de una tarea, la otra IA contesta a la propuesta. Si hace una contrapropuesta, quien coordina cierra con el reparto definitivo. Es una sola vuelta y se puede desactivar.
 4. **Comprobación.** La plataforma valida el plan: máximo de tareas, dependencias circulares, modelos que no existen y conexiones no activadas.
 5. **Tu aprobación.** Antes de aprobar puedes pasar una tarea a otra IA.
-6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, de una en una, con un commit por tarea. Dentro de cada tarea que no sea sencilla, la IA reparte el trabajo entre subagentes que van a la vez.
-7. **Revisión cruzada.** La otra IA revisa los cambios. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
+6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, hasta tres a la vez (de 1 a 5 en Ajustes), como cuenta «Trabajo en equipo».
+7. **Pruebas y revisión cruzada.** Si el plan trae una orden de pruebas que ya pasaba al empezar, LinkAIs la repite al final. Si falla, encarga el arreglo con el fallo recortado, dos veces como mucho. La otra IA revisa lo delicado y la tarea que cierra, junto con todo lo que nadie haya revisado. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
 8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado. También puedes pedir en el chat que se integre.
 
 En la conversación todo va en el orden en que pasó: cada trabajo queda tras lo último que se dijo de él, y una barra encima de la caja de texto lleva al que esté abierto.
@@ -26,6 +26,23 @@ En una carpeta sin git, la rama y los commits viven en un repositorio aparte (`~
 Un trabajo pasa por estos estados: `proposed`, `running`, `paused`, `ready` y, al final, `merged`, `discarded` o `continued` (otro plan ha seguido sobre él).
 
 Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanudar, lo que llevaba hecho la tarea a medias se conserva y se continúa desde ahí. Solo hay un trabajo abierto a la vez: si apruebas un plan con otro en marcha o en pausa, sus tareas se suman detrás. Con uno en pausa también puedes empezar el nuevo aparte. Si el motor falla, se vuelve a abrir solo, hasta tres veces en diez minutos.
+
+## Trabajo en equipo
+
+- **Zonas.** Cada tarea que escribe declara sus archivos o carpetas (`files`). Dos tareas van a la vez si no se esperan entre sí ni comparten zona. Sin zona, van una detrás de otra (`src/zones.js`).
+- **Copias.** Si una tarea puede coincidir con otra, trabaja en su propia copia (`worktrees/<proyecto>-<trabajo>-a`, `-b`…). Al terminar, se junta con la común de una en una. Si chocan, lo resuelve en su copia quien acaba de escribir. La tarea que cierra trabaja en la copia común.
+- **Tablón.** Los agentes tienen `leer_tablon`, que puede quedarse esperando una respuesta sin gastar, y `escribir_tablon`. LinkAIs publica solo el debate, lo que termina cada una, los choques y las pruebas. Quien empieza recibe lo último en su encargo. Tú también puedes escribir: lo leen cuando miran el tablón, no al instante.
+- **Paradas.** Al parar o si una tarea falla, cada copia se guarda y se continúa en ella.
+
+## Cómo se gasta menos
+
+En un proyecto real, el 97 % de los tokens de entrada eran relecturas: cada paso de un agente vuelve a leer toda su conversación. Por eso:
+
+- Las conversaciones se resumen al pasar de 120.000 tokens y las salidas largas de los programas se recortan.
+- Las tareas son cortas, con esfuerzo medio salvo en lo difícil, y los subagentes solo se usan para leer mucho.
+- Cada agente recibe un plano: archivos, tamaño, para qué sirve cada uno y qué exporta, con su zona primero (`src/map.js`). La IA local escribe las frases que faltan y se guardan mientras el archivo no cambie.
+- Las pruebas las ejecuta LinkAIs (`src/proof.js`). Solo admite `npm test`, `npm run <guion>`, `node --test`, `python -m pytest`, `cargo test` y `go test ./...`, dentro de la copia. Se ejecutan en tu ordenador con tus permisos, así que se apagan junto con «Claude puede ejecutar programas».
+- La revisión lee el diff sin archivos de bloqueo ni datos, y con un tope por archivo.
 
 ## Sin preguntar
 
@@ -62,7 +79,7 @@ Tu carpeta queda como estaba, el motivo se escribe en la conversación (así tam
 | `qwen3.5:4b` | Mejorar el texto de tus peticiones. Se carga mientras escribes | No |
 | `qwen3-embedding:0.6b` | Buscar archivos relacionados | No |
 
-Las dos construyen y cada una revisa lo de la otra. El coordinador ve cuánto margen le queda a cada una hasta tu tope y da más trabajo a la que tenga más. Si un plan de tres o más cambios deja a una sin programar y le quedan al menos 5 puntos, se le pide a la segunda opinión que lo reparta. Decide con estas reglas y con los resultados reales de todos tus proyectos: aprobaciones a la primera, tiempo y tokens de cada IA.
+Las dos construyen y cada una revisa lo de la otra. El coordinador ve cuánto margen le queda a cada una hasta tu tope y da más trabajo a la que tenga más. Si un plan de tres o más cambios deja a una sin programar y le quedan al menos 5 puntos, se le pide en el debate que lo reparta. Decide con estas reglas y con los resultados reales de todos tus proyectos: aprobaciones a la primera, tiempo y tokens de cada IA.
 
 ## Topes de uso
 
@@ -135,7 +152,9 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/voice.js` | Dictado: descarga comprobada de whisper.cpp y transcripción |
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
-| `src/helper.js` | La IA local como herramienta de Claude y Codex: una dirección por tarea, que caduca al acabar. Solo lee archivos de texto de la copia de trabajo, nunca `.env` |
+| `src/board.js`, `src/zones.js` | El tablón, y qué tareas pueden ir a la vez |
+| `src/map.js`, `src/proof.js` | El plano del proyecto, y las pruebas sin IA |
+| `src/helper.js` | El tablón y la IA local como herramientas de Claude y Codex: una dirección por tarea, que caduca al acabar. La IA local solo lee archivos de texto de la copia de trabajo, nunca `.env` |
 | `src/connections.js` | Servidores MCP de Claude, de Codex y del proyecto |
 | `src/windows.js` | Recuperar archivos que Windows no deja leer |
 | `src/search.js` | Búsqueda por significado en el código |

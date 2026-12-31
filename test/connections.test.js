@@ -59,7 +59,7 @@ test('Claude y Codex pueden pedir cosas pequeñas a la IA local, solo mientras d
     local: { models: async () => [{ id: 'q', isDefault: true, efforts: [] }], room: async () => 3000, run: async (o) => { asked = o.prompt; return { text: 'resumen', usage: { model: 'q', fresh: 7, cached: 0, output: 3 } }; } },
     onWrite: async (o) => {
       if (o.mode !== 'write') return;
-      url = o.connections.find((c) => c.name === 'ia_local').url;
+      url = o.connections.find((c) => c.name === 'linkais').url;
       assert.match(o.prompt, /«pedir»/);
       fs.writeFileSync(path.join(o.cwd, 'a.txt'), 'x'); fs.writeFileSync(path.join(o.cwd, '.env'), 'CLAVE=1');
       fs.writeFileSync(path.join(o.cwd, 'largo.log'), `INICIO${'.'.repeat(9000)}FIN`);

@@ -27,11 +27,13 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 ## Highlights
 
 - 🧭 **You approve the plan.** Every task says which AI does it, with which model and why. Swipe a task to give it to the other one.
-- 🔍 **They review each other.** Whoever did not write the change reviews it. If only one AI is available, LinkAIs tells you there was no cross-review.
+- 🔍 **They review each other.** Delicate changes and the final result are reviewed by the AI that did not write them. If only one AI is available, LinkAIs tells you there was no cross-review.
 - 🧪 **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
 - 🔋 **Your quota lasts.** It reads the real usage of both plans, gives more work to the AI with more room and stops at the cap you set. Tasks move to the other AI, or the job pauses.
 - 🛠️ **They can really work.** They run tests and programs and read the git history, as in Claude Code and Codex.
-- ⚡ **It goes in parallel.** Research runs side by side and big tasks are split between subagents. If you ask for something else halfway, it joins the job in progress.
+- ⚡ **A team at the same time.** Up to five Claude and Codex agents write at once, each in its own copy, and LinkAIs joins their work. If you ask for something else halfway, it joins in.
+- 📌 **They talk on a board.** They debate who does what before starting. While working they post what affects the others, and you can read it and write too.
+- 🪙 **They spend less.** A map of the project saves each one from exploring it all, long conversations are summarised, LinkAIs runs the tests without using quota and the local AI does the small stuff.
 - 🎯 **Give them a goal and leave.** They plan, work, check what is missing and go again until it is done, your quota limit is reached or they need you. Your folder waits for you.
 - ✅ **Skip the approvals, if you want.** Per project: plans start by themselves and whatever passes review is merged. Off by default.
 - 👥 **Several accounts of the same AI.** Personal and work, Claude and Codex. You choose which one each project uses.

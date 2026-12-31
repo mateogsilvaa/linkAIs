@@ -19,6 +19,7 @@ const ART = {
   files: () => [i('orb me', icon('clip')), i('arrow', icon('back')), i('checks', i('job', icon('check'), 'Foto.jpg'), i('job', icon('check'), 'Guía.pdf'))],
   merge: () => [i('sheet', i('add'), i('add'), i('del')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
   auto: () => [i('checks', i('job', icon('check'), 'Plan'), i('job', icon('check'), 'Revisión')), i('arrow', icon('back')), i('folder small', i(''), i(''))],
+  team: () => i('checks', i('job on', i('spin'), 'Codex 1'), i('job on', i('spin'), 'Codex 2'), i('job on', i('spin'), 'Claude 1')),
   goal: () => i('loop', h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, h('circle', { cx: 60, cy: 60, r: 46 }), h('circle', { cx: 60, cy: 60, r: 46, class: 'go' })), i('orb me', icon('check'))),
   more: () => i('talk', i('job', icon('check'), 'Reservas'), i('mine', 'Y añade un mapa'), i('job on', i('spin'), 'Mapa')),
   quota: () => i('bars', i('claude', i('')), i('codex', i(''))),
@@ -63,6 +64,10 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
       ['phone', 'phone', 'Tu móvil', 'Sigue los trabajos desde cualquier sitio', AWAY ? ['ok', 'Conectado'] : phone ? ['ok', phone === 1 ? '1 móvil' : `${phone} móviles`] : optional, () => [
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
     ]], ['Que trabajen solas', [
+      ['team', 'jobs', 'En equipo', 'Varias a la vez, hablándose por un tablón', null, () => [
+        h('p', {}, 'Tú das la orden. Claude y Codex discuten quién hace qué y se ponen a la vez, cada una en su copia. Puede haber varios Codex o varios Claude.'),
+        steps('Pide algo grande. En la conversación verás el debate y el reparto.', 'Mientras trabajan, el tablón del trabajo enseña lo que se dicen.', 'Escribe tú también en el tablón: lo leen al acabar lo que tienen entre manos.'),
+        h('p', { class: 'mute' }, 'En Ajustes eliges cuántas escriben a la vez.')]],
       ['auto', 'check', 'Aprobar solo', 'Los planes empiezan y se integran sin preguntarte', S.data?.project.settings.auto ? ['ok', 'Activado'] : optional, () => [
         h('p', {}, 'Tú pides y ellas hacen el resto. Los planes empiezan solos y lo que pasa la revisión llega a tu carpeta.'),
         steps('Pulsa el logo que hay junto a la caja de texto.', 'Elige «Aprobar todo solo» y actívalo. Es para ese proyecto.', 'Si la revisión ve un problema, no se integra: te espera.'),

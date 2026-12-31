@@ -4,6 +4,10 @@ import * as G from './git.js';
 import * as P from './prompts.js';
 import { createSearch } from './search.js';
 import { discover } from './connections.js';
+import { createBoard } from './board.js';
+import { startable, beside, after, SLOTS } from './zones.js';
+import { parseProof, runProof, gist } from './proof.js';
+import { readMap, describe, drawMap } from './map.js';
 
 class Paused extends Error {}
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}\n[…recortado]` : s ?? '');
@@ -16,8 +20,8 @@ export const spare = (models, tried) => {
   const rest = models.filter((m) => !tried.includes(m.id)), tier = (id) => id?.split('-').at(-1);
   return rest.find((m) => tier(m.id) === tier(tried[0])) ?? rest.find((m) => m.isDefault) ?? rest[0];
 };
-/** Quién puede repartir su tarea entre subagentes: todas menos las sencillas. */
-export const helps = (t) => t.provider !== 'local' && (!!t.subagents || ['high', 'xhigh', 'max'].includes(t.effort) || (t.kind === 'write' && t.effort !== 'low'));
+/** Los subagentes releen el proyecto: solo si el plan los pide. Para ir a la vez hay varios agentes. */
+export const helps = (t) => t.provider !== 'local' && !!t.subagents;
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
@@ -25,6 +29,9 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   /** null si esa IA puede trabajar en el proyecto: primero tu permiso, después la cuota. */
   const blockedReason = async (id, project, maxAge) => (project?.settings.allow?.[id] === false ? `${NAMES[id]} no tiene permiso para ver este proyecto` : quota.blockedReason(id, project, maxAge));
   const modelsOf = (id, project) => providers[id].models(accounts.of(project, id));
+  const board = createBoard({ db, emit });
+  const bells = new Map(); // runId -> avisa de que hay tareas nuevas
+  const lines = new Map(); // operaciones de git que van de una en una
   const active = new Map(); // runId -> AbortController
   const chatting = new Map(); // projectId -> AbortController
   const search = providers.local?.embed && createSearch({ db, embed: (i, s) => providers.local.embed(i, s), embedder: providers.local.embedder });
@@ -40,6 +47,16 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   const setRun = (run, row) => { db.update('runs', run.id, row); Object.assign(run, row); changed(run.project_id); };
   /** El trabajo abierto: el que está en marcha o, si no, el último en pausa. */
   const openRun = (projectId) => db.get("SELECT * FROM runs WHERE project_id=? AND status IN ('running','paused') ORDER BY status='running' DESC, id DESC", projectId);
+  /** Espera su turno: dos IAs que acaban a la vez no pueden juntar su trabajo al mismo tiempo. */
+  function inLine(key, fn) {
+    const turn = (lines.get(key) ?? Promise.resolve()).then(fn);
+    lines.set(key, turn.catch(() => {}));
+    return turn;
+  }
+  const slotDir = (run, slot) => path.join(home, 'worktrees', `${run.project_id}-${run.id}-${slot}`);
+  const slotBranch = (run, slot) => `aip/${run.id}-${run.created_at.toString(36)}-${slot}`;
+  /** Dónde trabaja: su copia propia o la común. */
+  const placeOf = (run, task) => (task.slot ? slotDir(run, task.slot) : run.worktree);
   const setTask = (run, task, row) => { db.update('tasks', task.id, row); Object.assign(task, row); changed(run.project_id); };
 
   // Al arrancar: lo que quedó en marcha se cortó con el proceso anterior.
@@ -74,7 +91,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     if (!files.length) { setRun(run, { base_sha: sha }); return merge(run); }
     const head = await G.git(run.worktree, 'rev-parse', 'HEAD'), n = db.tasks(run.id).filter((t) => t.key.startsWith('choque')).length;
     db.insert('tasks', { run_id: run.id, key: `choque${n + 1}`, title: 'Juntar tus cambios con los de este trabajo', kind: 'write', provider: 'codex', model: '', effort: 'medium', subagents: false, needs_review: true, depends_on: [], connections: [], status: 'pending', base_sha: head, reason: 'El proyecto cambió mientras las IAs trabajaban.',
-      instructions: `Al traer los cambios del proyecto a esta copia, git no ha sabido juntar estos archivos:\n${files.map((f) => `- ${f}`).join('\n')}\n\nQuita las marcas <<<<<<<, ======= y >>>>>>> dejando lo que hace falta de las dos versiones: HEAD es el trabajo de las IAs y la otra es lo que hay ahora en el proyecto. No descartes ninguna sin motivo. Pasa después las pruebas del proyecto y di en el resumen qué has conservado de cada una.` });
+      files: [], instructions: `Al traer los cambios del proyecto a esta copia, git no ha sabido juntar estos archivos:\n${files.map((f) => `- ${f}`).join('\n')}\n\nQuita las marcas <<<<<<<, ======= y >>>>>>> dejando lo que hace falta de las dos versiones: HEAD es el trabajo de las IAs y la otra es lo que hay ahora en el proyecto. No descartes ninguna sin motivo. Pasa después las pruebas del proyecto y di en el resumen qué has conservado de cada una.` });
     setRun(run, { base_sha: sha, trouble: null, error: null });
     say(project.id, 'system', `Tu proyecto y este trabajo han cambiado ${files.length === 1 ? 'el mismo archivo' : `los mismos ${files.length} archivos`}. Una IA está juntando las dos versiones. Cuando acabe, revísalo e integra.`, { run_id: run.id });
     void work(run);
@@ -173,8 +190,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       }
       const model = byId[provider].models.find((m) => m.id === t.model) ?? byId[provider].models.find((m) => m.isDefault || m.id === 'sonnet') ?? byId[provider].models[0];
       return { ...t, provider, model: model?.id ?? '', effort: model?.efforts.includes(t.effort) ? t.effort : '',
-        // Puede repartir trabajo aunque el plan no se acuerde de decirlo.
-        subagents: helps({ ...t, provider }), depends_on: [...new Set(t.depends_on)].filter((k) => keys.has(k) && k !== t.key),
+        subagents: helps({ ...t, provider }), files: (Array.isArray(t.files) ? t.files : []).map(String).filter((f) => f.trim() && f.length < 200).slice(0, 20), depends_on: [...new Set(t.depends_on)].filter((k) => keys.has(k) && k !== t.key),
         connections: provider === 'local' ? [] : [...new Set(t.connections ?? [])].filter((c) => project.settings.connections.includes(c)) };
     });
     const done = new Set();
@@ -183,7 +199,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       if (!next.length) throw new Error('El plan tiene dependencias circulares');
       next.forEach((t) => done.add(t.key));
     }
-    return { title: plan.title.trim().slice(0, 100) || 'Trabajo', summary: plan.summary, tasks: out };
+    return { title: plan.title.trim().slice(0, 100) || 'Trabajo', summary: plan.summary, check: typeof plan.check === 'string' ? plan.check : '', tasks: out };
   }
 
   /** Archivos relacionados con la petición. Es una ayuda: si falla o tarda, se sigue sin ella. */
@@ -196,6 +212,25 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       if (signal.aborted) throw e;
       return [];
     }
+  }
+
+  /** El plano del proyecto para una IA: primero su zona. Es una ayuda: si falla, se sigue sin él. */
+  async function mapFor(project, dir, zone = [], max = 6000) {
+    try {
+      const notes = new Map(db.all('SELECT hash, text FROM notes WHERE project_id=?', project.id).map((n) => [n.hash, n.text]));
+      const mine = zone.map((z) => z.replaceAll('\\', '/').replace(/^\.\//, '').replace(/[*].*$/, ''));
+      return drawMap(await readMap(dir), { notes, max, near: (f) => mine.some((z) => z && f.file.startsWith(z)) });
+    } catch { return ''; }
+  }
+  const studying = new Set();
+  /** La IA local explica, sin prisa y gratis, los archivos que no se explican solos. */
+  async function study(project, dir) {
+    if (studying.has(project.id) || !providers.local) return;
+    studying.add(project.id);
+    try {
+      const fast = (await modelsOf('local', project)).at(-1);
+      if (fast) await describe(await readMap(dir), { db, projectId: project.id, ask: async (prompt) => (await call('local', { model: fast.id, mode: 'read', writeMs: 60_000, prompt }, { project, role: 'plano', signal: AbortSignal.timeout(240_000) })).text });
+    } catch { /* sin frases, el plano sigue valiendo */ } finally { studying.delete(project.id); }
   }
 
   /** La IA local contesta, o prepara un contexto, con lo último de la conversación que le quepa. */
@@ -239,7 +274,9 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     if (!fs.existsSync(cwd)) throw new Error(`La carpeta del proyecto ya no existe: ${cwd}`);
     const hints = await hintsFor(project, cwd, text, ctl.signal);
     stage('pensar');
-    return { cwd, copy, hints, history, files: uploads(projectId), record: db.record(), context: contexts(projectId)[0]?.text,
+    const map = await mapFor(project, cwd);
+    void study(project, cwd);
+    return { cwd, copy, hints, history, map, files: uploads(projectId), record: db.record(), context: contexts(projectId)[0]?.text,
       runs: runs.map((r) => `- «${r.title}» (${STATUS[r.status] ?? r.status}${r.branch && ['ready', 'paused', 'running'].includes(r.status) ? `, rama ${r.branch} sobre ${r.base}` : ''}): ${clip(r.summary, 300)}${r.trouble ? ` NO SE HA PODIDO INTEGRAR: ${r.error}` : ''}`).join('\n') + (live ? `\nTrabajo abierto: «${live.title}». Estás viendo su copia, con lo que lleva hecho. Sus tareas: ${db.tasks(live.id).map((t) => `${t.title} (${{ done: 'hecha', running: 'en curso' }[t.status] ?? 'pendiente'})`).join('; ')}. Un plan nuevo se suma a él, detrás de esas tareas: propón solo lo que falte, sin repetirlas.` : ready ? '\nEstás viendo el resultado de un trabajo pendiente de integrar: un plan nuevo continuará sobre él.' : '') };
   }
   /** Si una sola IA lo programa todo teniendo la otra margen de sobra, dice cuál se queda sin construir. */
@@ -249,16 +286,25 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     const free = squad.find((t) => t.id === other(writes[0].provider));
     return free && !free.blocked && free.left >= 5 ? free.id : null;
   }
-  /** La otra IA repasa el plan antes de que empiece. */
+  /** Quien coordina propone, la otra discute y quien coordina cierra. Una vuelta: más debate cuesta mucho y no mejora el plan. */
   async function opinion(plan, { project, lead, text, b, squad, free, ctx, stage }) {
     const second = other(lead);
+    board.clear(project.id);
+    const pin = (author, kind, words) => board.post({ projectId: project.id, author, who: NAMES[author], kind, text: words });
+    const share = (p) => ['claude', 'codex', 'local'].map((id) => [id, p.tasks.filter((t) => t.provider === id).map((t) => t.title)]).filter(([, l]) => l.length).map(([id, l]) => `${NAMES[id]}: ${l.join('; ')}`).join('. ');
     if (!project.settings.secondOpinion || plan.tasks.length < 2 || !free(second)) return plan;
+    pin(lead, 'propuesta', `Propongo este reparto. ${share(plan)}.`);
     stage('opinar');
     try {
-      const { json } = await call(second, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
-      const better = json.changed ? normalizePlan(json.plan, project, squad) : plan;
-      say(project.id, second, json.comment);
-      return better;
+      const { json } = await call(second, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, map: b.map, me: NAMES[second], idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
+      const counter = json.changed ? normalizePlan(json.plan, project, squad) : plan;
+      say(project.id, second, json.comment); pin(second, 'respuesta', json.comment);
+      if (!json.changed) return plan;
+      stage('cerrar');
+      const end = await call(lead, { cwd: b.cwd, mode: 'read', schema: P.OPINION_SCHEMA, effort: 'low', model: lead === 'claude' ? 'sonnet' : undefined, prompt: P.closePrompt({ request: text, plan, reply: json.comment, counter }) }, { ...ctx, role: 'cerrar debate' })
+        .then((x) => ({ ...x.json, final: x.json.changed ? normalizePlan(x.json.plan, project, squad) : counter }), (e) => { if (ctx.signal.aborted) throw e; return { final: counter }; });
+      if (end.comment) { say(project.id, lead, end.comment); pin(lead, 'cierre', `${end.comment} Queda así. ${share(end.final)}.`); }
+      return end.final;
     } catch (e) {
       if (ctx.signal.aborted) throw e;
       say(project.id, 'system', `No he podido pedir la segunda opinión: ${e.message}`);
@@ -268,10 +314,11 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   /** Guarda el plan. Uno nuevo sustituye al que aún no se había aprobado. */
   function propose(projectId, plan) {
     for (const r of db.all("SELECT * FROM runs WHERE project_id=? AND status='proposed'", projectId)) db.update('runs', r.id, { status: 'discarded' });
-    const runId = db.insert('runs', { project_id: projectId, title: plan.title, summary: plan.summary, status: 'proposed', created_at: Date.now() });
+    const runId = db.insert('runs', { project_id: projectId, title: plan.title, summary: plan.summary, status: 'proposed', proof: plan.check ? { text: plan.check.slice(0, 300) } : null, created_at: Date.now() });
+    board.adopt(projectId, runId);
     for (const t of plan.tasks) {
       db.insert('tasks', { run_id: runId, key: t.key, title: t.title, instructions: t.instructions, kind: t.kind, provider: t.provider, model: t.model, effort: t.effort,
-        subagents: t.subagents, needs_review: t.needs_review && t.kind === 'write', reason: t.reason, depends_on: t.depends_on, connections: t.connections, status: 'pending' });
+        subagents: t.subagents, needs_review: t.needs_review && t.kind === 'write', reason: t.reason, depends_on: t.depends_on, files: t.files, connections: t.connections, status: 'pending' });
     }
     say(projectId, 'plan', plan.title, { run_id: runId });
     return runId;
@@ -355,6 +402,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   }
   /** Integra sin preguntar, solo si la revisión está conforme. */
   async function settle(run) {
+    if (run.proof?.bad) return say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${run.proof.text}» no pasa. Míralo y decide.`, { run_id: run.id });
     const tasks = db.tasks(run.id), bad = tasks.find((t) => t.review && (!t.review.approved || t.review.incomplete));
     if (bad) return say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${bad.title}» no tiene el visto bueno de la revisión. Míralo y decide.`, { run_id: run.id });
     try { await locked(run.project_id, () => merge(run)); } catch {
@@ -444,30 +492,42 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     throw new Paused(reason);
   }
 
-  async function review(run, task, project, sha, signal) {
+  async function review(run, task, project, cwd, sha, signal) {
     const preferred = other(task.provider);
     const { id, reason } = await available(preferred, project);
-    const diff = await G.git(run.worktree, 'diff', sha, 'HEAD');
+    // La tarea que cierra responde del conjunto: se revisa a la vez todo lo que nadie ha revisado.
+    const all = db.tasks(run.id), loose = all.filter((t) => t.kind === 'write' && t.id !== task.id && t.status === 'done' && t.base_sha && !t.review && !t.needs_review);
+    const whole = loose.length && all.every((t) => t.kind !== 'write' || t.id === task.id || after(task, t, all)) ? loose : [];
+    const from = whole.length ? [...whole].sort((a, b) => a.started_at - b.started_at)[0].base_sha : sha;
+    const diff = await G.reviewDiff(cwd, from);
     const { json } = await call(id, {
-      cwd: run.worktree, mode: 'read', test: true, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
-      readAlso: reading(project.id), prompt: `${P.reviewPrompt({ task, sha })}\n${clip(diff, 120_000)}`,
+      cwd, mode: 'read', test: true, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
+      readAlso: reading(project.id), prompt: `${P.reviewPrompt({ task, sha: from, whole: whole.map((t) => t.title) })}\n${diff}`,
     }, { project, run, task, role: 'revisar', signal });
     // Sin la otra IA revisa la misma que lo hizo: se guarda para avisar antes de integrar.
     return { ...json, by: id, ...(id === task.provider ? { self: reason } : {}) };
   }
 
-  /** Una ayudante gratis para las cosas pequeñas de cada tarea, si hay una IA local en marcha. */
-  async function assistant(run, task, project, signal) {
-    if (!helper || task.provider === 'local' || !(await modelsOf('local', project).catch(() => [])).length) return null;
-    const local = providers.local;
-    return helper.start({ cwd: run.worktree, room: async () => (await local.room?.()) ?? 30_000,
-      ask: (prompt) => call('local', { cwd: run.worktree, mode: 'read', prompt, writeMs: 120_000 }, { project, run, task: { id: task.id }, role: 'ayudar', signal }) });
+  /** Cómo firma en el tablón: «Codex 2» si hay más de uno trabajando. */
+  function sign(run, task) {
+    const all = db.tasks(run.id), taken = all.filter((t) => t.id !== task.id && t.status === 'running' && t.who).map((t) => t.who);
+    const many = all.filter((t) => t.kind === 'write').length > 1, name = NAMES[task.provider];
+    for (let n = 1; ; n++) { const who = many || n > 1 ? `${name} ${n}` : name; if (!taken.includes(who)) return setTask(run, task, { who }); }
+  }
+  /** Lo que tiene a mano cada agente: el tablón y, si hay una IA local en marcha, una ayudante gratis para lo pequeño. */
+  async function assistant(run, task, project, cwd, signal) {
+    if (!helper || task.provider === 'local') return null;
+    const local = (await modelsOf('local', project).catch(() => [])).length > 0 && providers.local;
+    const seat = board.seat({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who });
+    return { local: !!local, ...helper.start({ cwd, seat, ...(local ? { room: async () => (await local.room?.()) ?? 30_000,
+      ask: (prompt) => call('local', { cwd, mode: 'read', prompt, writeMs: 120_000 }, { project, run, task: { id: task.id }, role: 'ayudar', signal }) } : {}) }) };
   }
   async function execute(run, task, project, signal) {
-    const aide = await assistant(run, task, project, signal);
-    try { return await perform(run, task, project, signal, aide); } finally { aide?.close(); }
+    let aide;
+    const equip = async (cwd) => { aide?.close(); sign(run, task); aide = await assistant(run, task, project, cwd, signal); return aide; };
+    try { return await perform(run, task, project, signal, equip); } finally { aide?.close(); }
   }
-  async function perform(run, task, project, signal, aide) {
+  async function perform(run, task, project, signal, equip) {
     const pick = await available(task.provider, project);
     if (pick.reason) {
       say(project.id, 'system', `${pick.reason}. «${task.title}» pasa a ${NAMES[pick.id]}.`);
@@ -481,46 +541,102 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     const write = task.kind === 'write';
     // Si se paró a medias, lo que hizo sigue en la copia y se continúa desde ahí.
     const resumed = write && !!task.base_sha;
-    if (write) await G.unlock(run.worktree);
-    if (write && !resumed) await G.resetWorktree(run.worktree, project.path);
-    const sha = task.base_sha ?? await G.git(run.worktree, 'rev-parse', 'HEAD');
+    const cwd = placeOf(run, task);
+    if (write && task.slot && !(resumed && fs.existsSync(cwd))) await inLine(`git${project.id}`, async () => G.addSlot(project.path, cwd, slotBranch(run, task.slot), resumed ? task.base_sha : await G.git(run.worktree, 'rev-parse', 'HEAD')));
+    else if (write) await G.unlock(cwd);
+    if (write && !resumed && !task.slot) await G.resetWorktree(cwd, project.path);
+    const sha = task.base_sha ?? await G.git(cwd, 'rev-parse', 'HEAD');
     if (write && !resumed) setTask(run, task, { base_sha: sha });
     const all = db.tasks(run.id);
-    const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 4000)}`).join('\n\n');
-    const extra = await G.extras(project.path, run.worktree);
-    const opts = { cwd: run.worktree, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, connections: aide ? [...links, aide.def] : links, readAlso: reading(project.id, extra && project.path) };
+    const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 2500)}`).join('\n\n');
+    const extra = await G.extras(project.path, cwd);
+    const opts = { cwd, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, readAlso: reading(project.id, extra && project.path, task.slot && run.worktree) };
     const ctx = { project, run, task, role: 'hacer', signal };
-    const ask = (half = resumed && !task.key.startsWith('choque'), notes = task.result) => ({ ...opts, model: task.model, effort: task.effort, prompt: P.taskPrompt({ project, run, task, previous, files: uploads(project.id), left: extra, aide: !!aide, resumed: half && { sha, notes } }) });
+    const map = await mapFor(project, cwd, task.files, 5000);
+    let gear = {};
+    const ask = async (half = resumed && !task.key.startsWith('choque'), notes = task.result) => {
+      const digest = board.digest(run.id), aide = await equip(cwd);
+      const mates = db.tasks(run.id).filter((t) => t.id !== task.id && t.status === 'running' && t.kind === 'write' && t.who);
+      const crew = aide && (write || all.length > 1) && { me: task.who, mates, zone: write ? task.files ?? [] : [], digest, common: task.slot ? run.worktree : null, port: task.slot ? 5310 + SLOTS.indexOf(task.slot) * 10 : null };
+      gear = { ...opts, connections: aide ? [...links, aide.def] : links, model: task.model, effort: task.effort };
+      return { ...gear, prompt: P.taskPrompt({ project, run, task, previous, map, crew, files: uploads(project.id), left: extra, aide: !!aide?.local, resumed: half && { sha, notes } }) };
+    };
     let r;
-    try { r = await call(task.provider, ask(), ctx); } catch (e) {
+    try { r = await call(task.provider, await ask(), ctx); } catch (e) {
       const alt = other(task.provider);
       if (!(e.busy || e.limit) || signal.aborted || await blockedReason(alt, project)) throw e;
       say(project.id, 'system', `${e.limit ? e.message : `${NAMES[task.provider]} está saturado`}. «${task.title}» pasa a ${NAMES[alt]}${write ? ', que sigue donde se quedó' : ''}.`);
-      if (write) await G.unlock(run.worktree);
+      if (write) await G.unlock(cwd);
       setTask(run, task, { provider: alt, model: alt === 'claude' ? 'sonnet' : '', effort: '' });
-      r = await call(alt, ask(write, task.last ?? task.result), ctx);
+      r = await call(alt, await ask(write, task.last ?? task.result), ctx);
     }
     setTask(run, task, { result: r.text });
     let rev = null;
-    if (write) await G.commitAll(run.worktree, task.title);
-    if (write && (await G.git(run.worktree, 'rev-parse', 'HEAD')) !== sha && task.needs_review) {
+    if (write) await G.commitAll(cwd, task.title);
+    if (write && task.needs_review && (await G.git(cwd, 'rev-parse', 'HEAD')) !== sha) {
       try {
-        rev = await review(run, task, project, sha, signal);
+        rev = await review(run, task, project, cwd, sha, signal);
         setTask(run, task, { review: rev });
         if (!rev.approved && rev.issues.length) {
           setTask(run, task, { fixed: true });
-          const f = await call(task.provider, { ...opts, model: task.model, effort: task.effort, prompt: P.fixPrompt({ task, issues: rev.issues }) }, { ...ctx, role: 'corregir' });
+          const f = await call(task.provider, { ...gear, model: task.model, effort: task.effort, prompt: P.fixPrompt({ task, issues: rev.issues }) }, { ...ctx, role: 'corregir' });
           setTask(run, task, { result: `${r.text}\n\n**Tras la revisión:** ${f.text}` });
-          if (await G.commitAll(run.worktree, `Corrige: ${task.title}`)) rev = await review(run, task, project, sha, signal);
+          if (await G.commitAll(cwd, `Corrige: ${task.title}`)) rev = await review(run, task, project, cwd, sha, signal);
         }
       } catch (e) {
         if (signal.aborted) throw e;
         // El trabajo ya está hecho y guardado: se conserva y se avisa.
-        await G.resetWorktree(run.worktree, project.path);
+        await G.resetWorktree(cwd, project.path);
         rev = { ...(rev ?? { approved: false, issues: [], summary: '' }), incomplete: e.message };
       }
     }
+    if (task.slot) await gather(run, task, project, cwd, sha, () => ({ ...gear, model: task.model, effort: task.effort }), ctx);
+    const touched = write ? (await G.git(cwd, 'diff', '--name-only', sha, 'HEAD')).split('\n').filter(Boolean) : [];
     setTask(run, task, { status: 'done', review: rev, finished_at: Date.now() });
+    if (all.length > 1) board.post({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who ?? NAMES[task.provider], kind: 'hecho', text: `He terminado «${task.title}». ${clip(r.text, 700)}${touched.length && !task.slot ? `\nHe tocado: ${touched.slice(0, 8).join(', ')}${touched.length > 8 ? ` y ${touched.length - 8} más` : ''}` : ''}` });
+  }
+  /** Junta lo de una copia con lo de las demás. Si han tocado lo mismo, lo arregla quien acaba de escribir. */
+  async function gather(run, task, project, cwd, sha, gear, ctx) {
+    for (let n = 0; n < 4; n++) {
+      const files = await inLine(`git${project.id}`, () => G.fold(run.worktree, cwd, slotBranch(run, task.slot), task.title, sha));
+      if (!files.length) return;
+      if (n === 3) break;
+      board.post({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who, kind: 'choque', text: `Otra IA y yo hemos cambiado ${files.slice(0, 4).join(', ')}${files.length > 4 ? ` y ${files.length - 4} más` : ''}. Junto las dos versiones.` });
+      await call(task.provider, { ...gear(), prompt: P.joinPrompt({ task, files, digest: board.digest(run.id, 2500) }) }, { ...ctx, role: 'juntar' });
+      await G.commitAll(cwd, `Une: ${task.title}`);
+    }
+    throw new Error(`No he podido juntar «${task.title}» con lo que han hecho las demás. Su copia sigue guardada: reanuda para volver a intentarlo.`);
+  }
+  /** Quita las copias de cada agente. Lo hecho ya está en la común. */
+  async function tidy(run, project) {
+    for (const s of SLOTS) if (fs.existsSync(slotDir(run, s))) await inLine(`git${project.id}`, () => G.removeWorktree(project.path, { worktree: slotDir(run, s), branch: slotBranch(run, s) }, { force: true })).catch(() => {});
+  }
+
+  /** Antes de empezar: si las pruebas ya fallaban, no sirven para saber si algo se ha roto. */
+  async function rehearse(run, project, signal) {
+    const text = run.proof?.text;
+    if (!text || run.proof.cmd || run.proof.off) return;
+    const cmd = project.settings.open ? parseProof(text, run.worktree) : null;
+    const r = cmd ? await runProof(run.worktree, cmd, signal) : { ok: false };
+    if (cmd) await G.resetWorktree(run.worktree, project.path);
+    setRun(run, { proof: r.ok ? { text, ...cmd, tries: 0 } : { text, off: true } });
+    if (r.ok) board.post({ projectId: project.id, runId: run.id, author: 'system', who: 'LinkAIs', kind: 'pruebas', text: `«${text}» pasa antes de empezar. Lo repetiré al final, sin gastar cuota.` });
+  }
+  /** Al acabar: true si está bien o no se puede saber. Si algo se ha roto, encarga el arreglo con el fallo ya resumido. */
+  async function prove(run, project, signal) {
+    const p = run.proof;
+    if (!p?.cmd) return true;
+    const r = await runProof(run.worktree, p, signal);
+    await G.resetWorktree(run.worktree, project.path);
+    const pin = (text) => board.post({ projectId: project.id, runId: run.id, author: 'system', who: 'LinkAIs', kind: 'pruebas', text });
+    if (r.ok) { if (p.bad) setRun(run, { proof: { ...p, bad: false } }); pin(`«${p.text}» pasa con todo junto.`); return true; }
+    if (p.tries >= 2) { if (!p.bad) { setRun(run, { proof: { ...p, bad: true } }); pin(`«${p.text}» sigue fallando después de dos arreglos.`); } return true; }
+    const by = db.tasks(run.id).filter((t) => t.kind === 'write').at(-1), n = p.tries + 1;
+    pin(`«${p.text}» falla con todo junto. Lo arregla ${NAMES[by?.provider ?? 'codex']}.`);
+    setRun(run, { proof: { ...p, tries: n } });
+    db.insert('tasks', { run_id: run.id, key: `arreglo${n}-${run.id}`, title: 'Arreglar lo que falla al juntarlo todo', kind: 'write', provider: by?.provider ?? 'codex', model: by?.model ?? '', effort: by?.model ? 'medium' : '', subagents: false, needs_review: false, depends_on: [], files: [], connections: [], status: 'pending', reason: 'Lo ha detectado LinkAIs al ejecutar las pruebas.',
+      instructions: `Antes de empezar este trabajo, «${p.text}» pasaba. Con los cambios de todas juntos, falla. Encuentra la causa y arréglala en el código, sin quitar ni aflojar pruebas salvo que comprueben algo que el trabajo ha cambiado a propósito. Termina cuando «${p.text}» pase.\n\nFallo:\n${gist(r.log)}` });
+    return false;
   }
 
   /** Guarda lo que una tarea llevaba hecho. Devuelve cuántos archivos, o null si no hay nada que guardar. */
@@ -528,8 +644,9 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     if (task.kind !== 'write' || !task.base_sha) return null;
     if (task.last && task.last !== task.result) setTask(run, task, { result: task.last });
     if (closing) return null; // no da tiempo: los archivos se quedan en la copia y se guardan al seguir
-    await G.commitAll(run.worktree, `A medias: ${task.title}`);
-    const list = await G.git(run.worktree, 'diff', '--name-only', task.base_sha, 'HEAD');
+    const cwd = placeOf(run, task);
+    await G.commitAll(cwd, `A medias: ${task.title}`);
+    const list = await G.git(cwd, 'diff', '--name-only', task.base_sha, 'HEAD');
     return list ? list.split('\n').length : 0;
   }
   const stop = (run) => active.get(run.id)?.abort(new Paused('Lo has parado tú.'));
@@ -541,48 +658,51 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     let saved = null, n = null, counted = 0;
     setRun(run, { status: 'running', error: null });
     try {
+      const going = new Map(); // tarea -> su trabajo
+      let failed = null;
+      const start = ({ task, slot }) => {
+        const planned = task.provider;
+        if (task.slot !== slot && task.kind === 'write') setTask(run, task, { slot });
+        going.set(task.id, execute(run, task, project, ctl.signal).catch(async (e) => {
+          const soft = e instanceof Paused || ctl.signal.aborted;
+          const kept = await keep(run, task).catch(() => null);
+          if (kept != null) saved = (saved ?? 0) + kept;
+          // El cambio de modelo por saturación vale para ese rato: al reanudar se vuelve al del plan.
+          setTask(run, task, { ...(task.planned && task.provider === planned ? task.planned : {}), status: soft ? 'pending' : 'failed', error: soft ? null : e.message });
+          failed ??= e; // las demás terminan lo suyo
+        }).finally(() => going.delete(task.id)));
+      };
+      await rehearse(run, project, ctl.signal);
       for (;;) {
         project = db.project(run.project_id);
         const tasks = db.tasks(run.id);
-        const done = new Set(tasks.filter((t) => t.status === 'done').map((t) => t.key));
-        if (done.size === tasks.length) {
+        if (!failed && !going.size && tasks.every((t) => t.status === 'done')) {
           // Mientras se cuenta puede sumarse otro plan: se vuelve a mirar antes de darlo por terminado.
           if (counted === tasks.length) break;
+          if (!(await prove(run, project, ctl.signal))) continue;
           counted = tasks.length; n = await G.tally(run).catch(() => null);
           continue;
         }
-        const ready = tasks.filter((t) => t.status !== 'done' && t.depends_on.every((k) => done.has(k)));
-        // Las de lectura van a la vez; las que escriben, de una en una para no pisarse.
-        const reads = ready.filter((t) => t.kind !== 'write').slice(0, 3);
-        const batch = reads.length ? reads : ready.slice(0, 1);
-        const results = await Promise.allSettled(batch.map(async (t) => {
-          const planned = t.provider;
-          try { await execute(run, t, project, ctl.signal); } catch (e) {
-            const soft = e instanceof Paused || ctl.signal.aborted;
-            const n = await keep(run, t).catch(() => null);
-            if (n != null) saved = (saved ?? 0) + n;
-            // El cambio de modelo por saturación vale para ese rato: al reanudar se vuelve al del plan.
-            setTask(run, t, { ...(t.planned && t.provider === planned ? t.planned : {}), status: soft ? 'pending' : 'failed', error: soft ? null : e.message });
-            throw e;
-          }
-        }));
-        const bad = results.find((r) => r.status === 'rejected');
-        if (bad) throw bad.reason;
+        if (!failed) for (const x of startable(tasks, going, project.settings.parallel)) start(x);
+        if (!going.size) throw failed ?? new Error('El plan no puede seguir: hay tareas que se esperan entre sí.');
+        // Despierta cuando acaba una o cuando se suman tareas.
+        await Promise.race([...going.values(), new Promise((ok) => bells.set(run.id, ok))]);
       }
+      await tidy(run, project);
       setRun(run, { status: 'ready' });
       const tasks = db.tasks(run.id);
-      const open = tasks.filter((t) => t.review && !t.review.approved).length;
+      const open = tasks.filter((t) => t.review && !t.review.approved).length, broken = run.proof?.bad;
       const self = tasks.filter((t) => t.review?.by === t.provider).length;
       const files = (k, w) => (k ? [`${k} de ${w}`] : []);
       const what = !n ? '' : !n.all ? ' No ha cambiado ningún archivo.' : ` Ha cambiado ${n.all} ${n.all === 1 ? 'archivo' : 'archivos'}: ${[...files(n.code, 'código'), ...files(n.tests, 'pruebas'), ...files(n.rest, 'datos, imágenes o documentos')].join(', ')}.`;
-      say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''}${pushing(project.id) ? ' Compruebo si falta algo para el objetivo.' : project.settings.auto ? '' : ' Mira los cambios y decide si los integras.'}`, { run_id: run.id });
+      say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${broken ? ` Atención: «${run.proof.text}» no pasa.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''}${pushing(project.id) ? ' Compruebo si falta algo para el objetivo.' : project.settings.auto ? '' : ' Mira los cambios y decide si los integras.'}`, { run_id: run.id });
       if (pushing(project.id)) setGoal(project.id, { fails: 0, until: 0 }); else due.add(run.id);
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
       const kept = saved == null ? '' : saved ? ` El progreso está guardado (${saved} ${saved === 1 ? 'archivo' : 'archivos'}): al reanudar sigue donde estaba.` : ' Aún no había cambios en los archivos. Puedes reanudarlo cuando quieras.';
       say(project.id, 'system', `«${run.title}» está en pausa. ${e.message}${kept}`, { run_id: run.id });
       if (pushing(project.id) && !closing) { if (ctl.signal.aborted || (e instanceof Paused && !e.busy)) park(project.id, e.message); else again(project.id, e); }
-    } finally { active.delete(run.id); changed(run.project_id); soon(run.project_id); }
+    } finally { active.delete(run.id); bells.delete(run.id); changed(run.project_id); soon(run.project_id); }
   }
 
   const need = (id, ...statuses) => {
@@ -604,7 +724,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       const titles = db.tasks(run.id).map((t) => t.title);
       db.joinRun(run.id, live.id);
       say(run.project_id, 'system', `Añadido a «${live.title}»: ${titles.join(', ')}.`, { run_id: live.id });
-      if (live.status === 'paused') void work(live);
+      if (live.status === 'paused') void work(live); else bells.get(live.id)?.();
     });
     return locked(run.project_id, async () => {
       const project = db.project(run.project_id);
@@ -650,6 +770,13 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
 
   return {
     chat, work, normalizePlan, approve, goal, pushing, attached,
+    board: (runId) => board.list(runId),
+    /** Lo que escribe la persona llega a los agentes en cuanto miran el tablón. */
+    write(projectId, text) {
+      const run = openRun(projectId);
+      if (run?.status !== 'running') throw new Error('Ahora no hay nadie trabajando. Escríbelo en la conversación.');
+      board.post({ projectId, runId: run.id, author: 'user', who: 'La persona', kind: 'mensaje', text });
+    },
     doing: (runs) => Object.fromEntries(runs.flatMap((r) => r.tasks).filter((t) => doing.has(t.id)).map((t) => [t.id, doing.get(t.id)])),
     busy: (projectId) => { const c = chatting.get(projectId); return { chatting: !!c, stage: c?.stage ?? null, kind: c?.kind ?? null, since: c?.since ?? null }; },
     async improve(projectId, text) {
@@ -697,6 +824,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       const run = need(id, 'ready', 'paused');
       return locked(run.project_id, async () => {
         const project = db.project(run.project_id);
+        await tidy(run, project);
         await G.removeWorktree(project.path, run, { force: true });
         setRun(run, { status: 'discarded' });
         say(project.id, 'system', `«${run.title}» se ha descartado. El proyecto no ha cambiado.`, { run_id: run.id });

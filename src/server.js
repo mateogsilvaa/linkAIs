@@ -134,7 +134,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     },
     'GET /api/projects/:id': (id) => {
       const project = mustProject(id);
-      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id).map((r) => ({ ...r, tasks: db.tasks(r.id) }));
+      const runs = db.all('SELECT * FROM runs WHERE project_id=? ORDER BY id DESC LIMIT 30', project.id).map((r, i) => ({ ...r, tasks: db.tasks(r.id), board: i < 6 ? orch.board(r.id).slice(-60) : [] }));
       return {
         queued: db.waiting(project.id),
         project: { ...project, gitdir: undefined, local: !!project.gitdir }, ...orch.busy(project.id),
@@ -239,6 +239,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
         fast: b.fast !== false,
         open: b.open !== false,
         auto: b.auto === undefined ? p.settings.auto : b.auto === true,
+        parallel: b.parallel === undefined ? p.settings.parallel : int(b.parallel, 1, 5, 'Cuántas a la vez'),
         maxTasks: int(b.maxTasks, 1, 20, 'Máximo de tareas'),
         weeklyTokens: { claude: int(b.weeklyTokens?.claude, 0, 1e9, 'Tope de Claude'), codex: int(b.weeklyTokens?.codex, 0, 1e9, 'Tope de Codex') },
       } });
@@ -280,6 +281,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       else throw new Error('Petición no válida.');
       return {};
     },
+    'POST /api/projects/:id/board': (id, b) => { orch.write(mustProject(id).id, text(b.text, 1500, 'Mensaje')); return {}; },
     'POST /api/projects/:id/cancel': (id) => { orch.cancelChat(mustProject(id).id); return {}; },
     'GET /api/usage': () => spending(),
     'GET /api/projects/:id/usage': (id) => spending(mustProject(id).id),

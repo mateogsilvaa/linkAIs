@@ -27,11 +27,13 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 ## Lo mejor
 
 - 🧭 **Tú apruebas el plan.** Cada tarea dice qué IA la hace, con qué modelo y por qué. Desliza una para pasarla a la otra.
-- 🔍 **Se revisan entre ellas.** Revisa quien no ha escrito el cambio. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
+- 🔍 **Se revisan entre ellas.** Lo delicado y el resultado final los revisa quien no los ha escrito. Si solo queda una IA disponible, LinkAIs te avisa de que no ha habido revisión cruzada.
 - 🧪 **Trabajan en una copia.** Ves cada línea que cambia, y la integras, la descartas o pides más.
 - 🔋 **La cuota te dura.** Lee el uso real de los dos planes, da más trabajo a la IA con más margen y para en el tope que pongas. Las tareas pasan a la otra IA o el trabajo se pausa.
 - 🛠️ **Trabajan de verdad.** Ejecutan pruebas y programas y consultan el historial de git, como en Claude Code y Codex.
-- ⚡ **Trabaja en paralelo.** Las investigaciones van a la vez y las tareas grandes se reparten entre subagentes. Si pides algo más a mitad, se suma al trabajo en marcha.
+- ⚡ **Un equipo a la vez.** Hasta cinco agentes de Claude y Codex escriben al mismo tiempo, cada uno en su copia, y LinkAIs junta lo que hacen. Si pides algo más a mitad, se suma.
+- 📌 **Se hablan por un tablón.** Antes de empezar discuten el reparto. Mientras trabajan se avisan de lo que afecta a las demás, y tú lo ves y puedes escribir.
+- 🪙 **Gastan menos.** Un plano del proyecto evita que cada una lo explore entero, las conversaciones largas se resumen, las pruebas las ejecuta LinkAIs sin gastar cuota y la IA local hace lo pequeño.
 - 🎯 **Dales un objetivo y vete.** Planifican, trabajan, comprueban qué falta y vuelven a empezar hasta conseguirlo, llegar a tu tope de cuota o necesitarte. Tu carpeta te espera.
 - ✅ **Sin aprobaciones, si quieres.** En cada proyecto: los planes empiezan solos y lo que pasa la revisión se integra. Viene apagado.
 - 👥 **Varias cuentas de la misma IA.** La personal y la del trabajo, de Claude y de Codex. Eliges cuál usa cada proyecto.

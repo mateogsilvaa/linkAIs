@@ -18,6 +18,8 @@ function bin() {
 }
 export const claudeBin = bin;
 const envOf = (account) => (account?.home ? { CLAUDE_CONFIG_DIR: account.home } : {});
+// Cada paso vuelve a leer toda la conversación, así que lo caro es dejarla crecer: se resume antes y los registros largos se recortan.
+const LEAN = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '120000', BASH_MAX_OUTPUT_LENGTH: '12000', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' };
 const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
 
 // Claude no tiene sandbox en Windows. Con `open` usa el modo automático de Claude Code, que decide qué es seguro;
@@ -53,7 +55,7 @@ export const claude = {
     let result;
     const helpers = new Set();
     const { code, stderr } = await runJsonl(bin(), args, {
-      cwd, input: prompt, signal, env: { ...look, ...envOf(account) },
+      cwd, input: prompt, signal, env: { ...LEAN, ...look, ...envOf(account) },
       onJson(m) {
         if (m.type === 'assistant') {
           for (const b of m.message?.content ?? []) {

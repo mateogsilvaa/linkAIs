@@ -151,8 +151,8 @@ function confirmBox(title, text, fn) {
 /* ---------- Pasos con pantallas reales ---------- */
 const STEPS = [
   ['pedir', ['Lo pides en el chat', 'You ask in the chat'], ['Con tus palabras. Una IA lee el proyecto y propone tareas: quién hace cada una, con qué modelo y por qué.', 'In your own words. One AI reads the project and proposes tasks: who does each one, with which model and why.']],
-  ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, la otra IA da su segunda opinión. Puedes pasar tareas de una a otra.', 'The other AI gives a second opinion first. You can move tasks from one to the other.']],
-  ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Las tareas grandes se reparten entre subagentes que trabajan a la vez. Revisa quien no ha escrito el cambio, y LinkAIs te avisa si no ha habido revisión cruzada.', 'Big tasks are split between subagents that work at the same time. Whoever did not write the change reviews it, and LinkAIs warns you if there was no cross-review.']],
+  ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, las dos discuten quién hace qué. Puedes pasar tareas de una a otra.', 'Both debate who does what first. You can move tasks from one to the other.']],
+  ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Varios agentes escriben a la vez, cada uno en su copia, y se hablan por un tablón. El resultado lo revisa quien no lo ha escrito, y LinkAIs te avisa si no ha habido revisión cruzada.', 'Several agents write at the same time, each in its own copy, and talk on a board. Whoever did not write the result reviews it, and LinkAIs warns you if there was no cross-review.']],
   ['cambios', ['Decides tú', 'You decide'], ['Ves cada línea que ha cambiado. Lo integras, lo descartas o pides más. Si choca con tus propios cambios, LinkAIs te dice por qué y cómo arreglarlo.', 'You see every line that changed. Merge it, discard it or ask for more. If it clashes with your own changes, LinkAIs explains why and how to fix it.']],
 ];
 let step = 0;

@@ -194,6 +194,50 @@ export async function addWorktree(repo, dir, branch, onStep = () => {}) {
   return { base, sha };
 }
 
+/** Una copia más para que otra IA escriba a la vez. Sale de lo que ya lleva hecho el trabajo. */
+export async function addSlot(repo, dir, branch, sha) {
+  if (!fs.existsSync(path.join(dir, '.git'))) {
+    await git(repo, 'worktree', 'prune');
+    await git(repo, 'worktree', 'add', '-B', branch, dir, sha);
+    try { await bring(repo, dir, () => {}); } catch (e) { await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {}); throw new Error(`No he podido preparar otra copia de trabajo. ${e.message}`); }
+  }
+  await unlock(dir);
+  await git(dir, 'merge', '--abort').catch(() => {});
+  await git(dir, 'reset', '--hard', sha);
+  await resetWorktree(dir, repo);
+}
+/** Lleva lo hecho en una copia al trabajo común. Si choca, lo deja marcado en la copia de quien lo hizo y devuelve los archivos. */
+export async function fold(main, slot, branch, title, from) {
+  const half = await marked(slot, from, 'HEAD');
+  if (half.length) return half;
+  const sha = await git(main, 'rev-parse', 'HEAD');
+  try {
+    await git(slot, ...(await author(slot)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', 'Trae lo de las demás IAs', sha);
+  } catch (e) {
+    const files = (await git(slot, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter(Boolean);
+    if (!files.length) { await git(slot, 'merge', '--abort').catch(() => {}); throw e; }
+    return files;
+  }
+  await unlock(main);
+  await git(main, 'reset', '--hard');
+  await git(main, ...(await author(main)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', `Junta: ${title}`, branch);
+  return [];
+}
+
+/** El cambio, sin lo que no hace falta leer para juzgarlo: bloqueos, datos y archivos enormes van solo contados. */
+export async function reviewDiff(wt, from, max = 70_000) {
+  const stat = await git(wt, 'diff', '--stat=160', from, 'HEAD');
+  const parts = (await git(wt, 'diff', from, 'HEAD')).split(/^(?=diff --git )/m).filter(Boolean);
+  const dull = /^diff --git .*(lock\.(json|yaml)|\.lock|\.min\.\w+|\.(svg|csv|geojson|map|snap))$/m, out = [], cut = [];
+  for (const p of parts) {
+    const name = p.match(/^diff --git a\/(.+?) b\//)?.[1] ?? '', each = dull.test(p.split('\n')[0]) ? 0 : /\.json$/.test(name) ? 2000 : 14_000;
+    const body = p.slice(0, Math.min(each, max));
+    if (body.length < p.length) cut.push(name);
+    max -= body.length; if (body) out.push(body);
+  }
+  return `${stat}\n\n${out.join('\n')}${cut.length ? `\n[Recortados; ábrelos si hace falta: ${cut.join(', ')}]` : ''}`;
+}
+
 /** Sin nombre y correo git no guarda nada: en un ordenador nuevo firma LinkAIs. */
 const author = async (dir) => ((await git(dir, 'config', 'user.email').catch(() => '')) ? [] : ['-c', 'user.name=LinkAIs', '-c', 'user.email=linkais@localhost']);
 

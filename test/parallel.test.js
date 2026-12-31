@@ -48,9 +48,9 @@ test('sumar un plan a un trabajo en pausa lo reanuda, con el modelo del plan', a
   assert.equal(done.id, a.id); assert.equal(done.tasks.length, 2);
 });
 
-test('subagentes en todo menos lo sencillo, y el modo rápido sale de tu Codex', (t) => {
-  assert.ok(helps(T({ effort: 'medium' }))); assert.ok(helps(T({ kind: 'research', effort: 'high' })));
-  assert.ok(!helps(T({ effort: 'low' }))); assert.ok(!helps(T({ provider: 'local', effort: 'high' })));
+test('subagentes solo si el plan los pide, y el modo rápido sale de tu Codex', (t) => {
+  assert.ok(helps(T({ subagents: true }))); assert.ok(!helps(T({ kind: 'research', effort: 'high' })));
+  assert.ok(!helps(T({ provider: 'local', subagents: true })));
   const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'aip-tier-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   assert.equal(tierOf(null, dir), null);

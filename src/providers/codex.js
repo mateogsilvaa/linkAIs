@@ -54,6 +54,8 @@ export const codex = {
     // Sin la configuración personal: no arrastra tus MCP ni gasta su contexto.
     const args = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-c', 'approval_policy="never"',
       '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-C', cwd, subagents ? '--subagents' : '--no-subagents'];
+    // Cada paso vuelve a leer toda la conversación: se resume antes y los registros largos se recortan.
+    args.push('-c', 'model_auto_compact_token_limit=120000', '-c', 'tool_output_token_limit=5000');
     if (process.platform === 'win32') args.push('-c', 'windows.sandbox="elevated"');
     args.push('-c', `web_search="${web ? 'live' : 'disabled'}"`);
     const tier = fast && tierOf(account);

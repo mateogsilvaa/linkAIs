@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LIMITS, DEFAULT_PROJECT_SETTINGS } from './config.js';
 
-const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections', 'goal', 'files']);
+const JSON_COLS = new Set(['settings', 'depends_on', 'review', 'meta', 'connections', 'goal', 'files', 'proof']);
 const parse = (row) => {
   if (!row) return row;
   const out = { ...row };
@@ -37,6 +37,10 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS chunks(project_id INTEGER NOT NULL, hash TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(project_id, hash));
     CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id),
       text TEXT NOT NULL, author TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS board(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), run_id INTEGER, task_id INTEGER,
+      author TEXT NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS board_run ON board(run_id, id);
+    CREATE TABLE IF NOT EXISTS notes(project_id INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(project_id, hash));
     CREATE INDEX IF NOT EXISTS usage_project ON usage(project_id, created_at);
   `);
   const column = (table, name, type) => {
@@ -49,6 +53,10 @@ export function openDb(file) {
   column('runs', 'trouble', 'TEXT'); // por qué no se pudo integrar: 'choque', 'permisos', 'guardar', 'tuyos' u 'otro'
   column('inbox', 'kind', 'TEXT'); // a quién va: null, 'local' o 'context'
   column('inbox', 'files', 'TEXT'); // lo que lleva adjunto
+  column('runs', 'proof', 'TEXT'); // cómo se comprueba sin gastar cuota: { dir, cmd, ok, tries }
+  column('tasks', 'files', "TEXT NOT NULL DEFAULT '[]'"); // su zona: lo que solo toca esa tarea
+  column('tasks', 'slot', 'TEXT'); // la copia propia en la que escribe; null, la principal del trabajo
+  column('tasks', 'who', 'TEXT'); // cómo firma en el tablón: «Codex 2»
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');
   column('tasks', 'base_sha', 'TEXT'); // desde dónde empezó: si está, lo hecho a medias se conserva
@@ -75,12 +83,13 @@ export function openDb(file) {
   // Aviso de versiones anteriores: ahora las copias de trabajo sí llevan esos archivos.
   db.prepare("DELETE FROM messages WHERE author='system' AND text LIKE 'Esta carpeta pesa mucho, así que la copia de trabajo no lleva%'").run();
   return {
-    all, get, insert, update, project,
+    db, all, get, insert, update, project,
     close: () => db.close(),
     run: (id) => get('SELECT * FROM runs WHERE id=?', id),
     /** Pasa las tareas de un plan a otro trabajo, detrás de las suyas, y quita el plan. */
     joinRun(from, to) {
       for (const t of this.tasks(from)) update('tasks', t.id, { run_id: to, key: `${t.key}+${from}`, depends_on: t.depends_on.map((k) => `${k}+${from}`) });
+      db.prepare('UPDATE board SET run_id=? WHERE run_id=?').run(to, from);
       db.prepare("DELETE FROM messages WHERE run_id=?").run(from);
       db.prepare('DELETE FROM runs WHERE id=?').run(from);
     },

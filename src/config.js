@@ -17,6 +17,9 @@ export const DEFAULT_PROJECT_SETTINGS = {
   coordinator: 'claude',
   coordinatorModel: 'sonnet',
   maxTasks: 8,
+  // Cuántas IAs pueden escribir a la vez, cada una en su copia. Puede haber varias de la misma.
+  parallel: 3,
+  // Antes de empezar, la otra IA discute el reparto.
   secondOpinion: true,
   // Qué IAs pueden recibir archivos y mensajes de este proyecto.
   allow: { claude: true, codex: true },
