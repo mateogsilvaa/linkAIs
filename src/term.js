@@ -12,8 +12,8 @@ export const NAMES = { claude: 'Claude', codex: 'Codex', local: 'IA local', user
 export const tint = (who) => ({ claude, codex, local, user: bold }[who] ?? mute);
 
 /* ---------- Medidas ---------- */
-const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u, ZERO = /[\p{Mn}\p{Me}\u200b-\u200d\ufe0f]/u;
-const cell = (ch) => (ZERO.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1);
+const FLAG = /[\u{1f1e6}-\u{1f1ff}]/u, WIDE = /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u, ZERO = /[\p{Mn}\p{Me}\u200b-\u200d\ufe0f]/u;
+const cell = (ch) => (ZERO.test(ch) ? 0 : FLAG.test(ch) ? 1 : WIDE.test(ch) ? 2 : 1);
 export const width = (s) => { let n = 0; for (const ch of plain(String(s))) n += cell(ch); return n; };
 /** Recorta texto sin formato para que quepa. */
 export function fit(s, n) {
@@ -33,16 +33,19 @@ export function wrap(text, n) {
     out.push(start + l + (open.length ? '\x1b[0m' : ''));
   };
   for (const row of String(text ?? '').replace(/\r/g, '').split('\n')) {
-    let cur = '', w = 0;
+    // `some`: ya hay algo en el renglón, aunque sea la sangría.
+    let cur = '', w = 0, some = false;
+    const inked = () => plain(cur).trim() !== '', codes = () => (cur.match(/\x1b\[[\d;]*m/g) ?? []).join('');
     for (let word of row.split(' ')) {
       let ww = width(word);
       while (ww > n) {
-        if (cur) { push(cur); cur = ''; w = 0; }
+        if (inked()) { push(cur); cur = ''; } else word = codes() + word;
+        cur = ''; w = 0; some = false;
         let k = 0, i = 0;
         for (const [part] of word.matchAll(/\x1b\[[\d;]*m|./gsu)) { const c = part.startsWith('\x1b') ? 0 : cell(part); if (k + c > n) break; k += c; i += part.length; }
         push(word.slice(0, i)); word = word.slice(i); ww = width(word);
       }
-      if (cur && w + 1 + ww > n) { push(cur); cur = word; w = ww; } else { cur += (cur ? ' ' : '') + word; w = w ? w + 1 + ww : ww; }
+      if (some && w + 1 + ww > n) { if (inked()) { push(cur); cur = word; } else cur = codes() + word; w = ww; some = word !== ''; } else { cur += (some ? ' ' : '') + word; w += (some ? 1 : 0) + ww; some = true; }
     }
     push(cur);
   }
@@ -136,16 +139,16 @@ export class Editor {
     if (w >= n) rows.push([i, i]);
     let row = rows.findLastIndex(([a]) => a <= this.pos);
     if (row < 0) row = 0;
-    return { rows: rows.map(([a, b]) => this.text.slice(a, b)), row, col: Math.min(n, width(this.text.slice(rows[row][0], this.pos))) };
+    return { rows: rows.map(([a, b]) => this.text.slice(a, b)), from: rows.map(([a]) => a), row, col: Math.min(n, width(this.text.slice(rows[row][0], this.pos))) };
   }
   /** Sube o baja de renglón. Falso si ya no hay más. */
   move(d, n) {
-    const { rows, row, col } = this.layout(n), to = row + d;
+    const { rows, from, row, col } = this.layout(n), to = row + d;
     if (to < 0 || to >= rows.length) return false;
-    let best = 0, bd = Infinity;
-    const was = this.pos;
-    for (let p = 0; p <= this.text.length; p++) { this.pos = p; const l = this.layout(n); if (l.row === to && Math.abs(l.col - col) < bd) { best = p; bd = Math.abs(l.col - col); } }
-    this.pos = best;
+    const was = this.pos, end = from[to + 1] ?? Infinity;
+    let p = from[to], w = 0;
+    for (const ch of rows[to]) { if (p + ch.length >= end || Math.abs(w + cell(ch) - col) >= Math.abs(w - col)) break; p += ch.length; w += cell(ch); }
+    this.pos = p;
     return this.pos !== was;
   }
   history(d) {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { tempFile } from '../config.js';
 import { runJsonl, ask, killTree } from '../proc.js';
 import { codexConfig } from '../connections.js';
 
@@ -9,7 +9,15 @@ const envOf = (account) => (account?.home ? { CODEX_HOME: account.home } : {});
 /** El ejecutable, para abrirlo en una ventana aparte. */
 const bin = () => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, process.platform === 'win32' ? 'codex.exe' : 'codex')).find((p) => fs.existsSync(p));
 
-const rpc = (method, params = {}, account) => ask('codex', ['app-server'], {
+/** Con npm en Windows no hay codex.exe en el PATH, sino un .cmd que llama a este archivo con Node. */
+function launch() {
+  if (process.platform !== 'win32' || bin()) return ['codex'];
+  const js = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).filter((d) => fs.existsSync(path.join(d, 'codex.cmd'))).map((d) => path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')).find((p) => fs.existsSync(p));
+  return js ? [process.execPath, js] : ['codex'];
+}
+const start = (run, args, opts) => { const [cmd, ...pre] = launch(); return run(cmd, [...pre, ...args], opts); };
+
+const rpc = (method, params = {}, account) => start(ask, ['app-server'], {
   env: envOf(account),
   first: [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'aiplatform', version: '0.1.0' } } }],
   onMessage(m, send) {
@@ -33,9 +41,9 @@ const modelCache = new Map();
 export const codex = {
   id: 'codex',
   login: (account) => {
-    const cmd = bin();
+    const [exe, ...pre] = launch(), cmd = pre.length ? exe : bin();
     if (!cmd) throw new Error('No encuentro Codex. Instálalo y vuelve a abrir LinkAIs.');
-    return { cmd, args: ['login'], env: envOf(account) };
+    return { cmd, args: [...pre, 'login'], env: envOf(account) };
   },
   /** Cada cuenta puede tener modelos distintos. */
   async models(account) {
@@ -66,7 +74,7 @@ export const codex = {
     if (effort) args.push('--effort', effort);
     let schemaFile;
     if (schema) {
-      schemaFile = path.join(os.tmpdir(), `aip-${randomUUID()}.json`);
+      schemaFile = tempFile('json');
       fs.writeFileSync(schemaFile, JSON.stringify(schema));
       args.push('--output-schema', schemaFile);
     }
@@ -76,7 +84,7 @@ export const codex = {
     let busy = false;
     const usage = { model, fresh: 0, cached: 0, output: 0 };
     try {
-      const { code, stderr } = await runJsonl('codex', [...args, '-'], {
+      const { code, stderr } = await start(runJsonl, [...args, '-'], {
         cwd, input: prompt, signal, env: { ...look, ...mcp.env, ...envOf(account) },
         onJson(m, child) {
           const it = m.item;
@@ -93,9 +101,10 @@ export const codex = {
           if (m.type === 'item.completed' && it?.type === 'agent_message') { text = it.text; if (!schema) onEvent({ kind: 'text', text }); }
           if (m.type === 'turn.completed') {
             completed = true;
-            usage.cached += m.usage.cached_input_tokens ?? 0;
-            usage.fresh += m.usage.input_tokens - (m.usage.cached_input_tokens ?? 0);
-            usage.output += m.usage.output_tokens;
+            const u = m.usage ?? {};
+            usage.cached += u.cached_input_tokens ?? 0;
+            usage.fresh += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0);
+            usage.output += u.output_tokens ?? 0;
           }
           if (m.type === 'turn.failed') error = m.error?.message ?? 'turno fallido';
           if (m.type === 'error') error ??= m.message;

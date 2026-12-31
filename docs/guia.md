@@ -78,7 +78,7 @@ Para hablar con la IA local, pulsa el logo junto a la caja de texto y elige **IA
 
 ## Hablar en vez de escribir
 
-Pulsa el micrófono en tu ordenador y acepta la descarga, una sola vez: 199 MB. Es [whisper.cpp](https://github.com/ggml-org/whisper.cpp) con su modelo pequeño, desde sus páginas oficiales, y LinkAIs comprueba los dos archivos antes de usarlos. Desde ese momento el micrófono funciona también en el móvil. Siempre ves el texto antes de enviarlo.
+De momento, solo con el ordenador en Windows. Pulsa el micrófono en tu ordenador y acepta la descarga, una sola vez: 199 MB. Es [whisper.cpp](https://github.com/ggml-org/whisper.cpp) con su modelo pequeño, desde sus páginas oficiales, y LinkAIs comprueba los dos archivos antes de usarlos. Desde ese momento el micrófono funciona también en el móvil. Siempre ves el texto antes de enviarlo.
 
 ## Si un trabajo no se puede integrar
 

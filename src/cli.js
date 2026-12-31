@@ -34,12 +34,13 @@ const barred = (who, text, n) => wrap(text, n - 2).map((l) => `${tint(who === 'u
 export const message = (who, text, n, label = NAMES[who] ?? who) => (who === 'user' ? `${bold('❯')} ${wrap(safe(text), n - 2).map(bold).join('\n  ')}\n` : who === 'system' ? `${wrap(md(text), n - 2).map((l) => `${mute('·')} ${mute(plain(l))}`).join('\n')}\n` : `${tint(who)(`▎ ${bold(label)}`)}\n${barred(who, md(text), n)}\n`);
 const mark = (t, tick = 0) => (t.status === 'done' ? good('✓') : t.status === 'failed' ? bad('✕') : t.status === 'running' ? tint(t.provider)(SPIN[tick % 10]) : mute('○'));
 /** Una tarea en un renglón: estado, título, quién y, si trabaja, en qué anda. */
-function taskLine(t, i, n, { tick, doing, now } = {}) {
+function taskLine(t, i, n, { tick, doing, now, why } = {}) {
   const who = safe(t.who || NAMES[t.provider]), side = t.status === 'running' && t.started_at ? time(now - t.started_at) : '';
   const room = n - 6 - 10 - width(side) - 1, title = fit(safe(t.title), Math.max(8, room));
   const left = `  ${mark(t, tick)} ${pad(tint(t.provider)(fit(who, 9)), 9)} ${t.status === 'pending' ? mute(title) : title}`;
   const rows = [side ? `${pad(left, n - width(side))}${mute(side)}` : left];
   if (doing) rows.push(`    ${pad('', 9)} ${mute(fit(doing, Math.max(8, n - 15)))}`);
+  if (why) rows.push(...wrap([t.model, t.effort && `esfuerzo ${t.effort}`, t.reason].filter(Boolean).map((x) => safe(x).replace(/\s+/g, ' ')).join(' · '), Math.max(8, n - 4)).slice(0, 3).map((l) => `    ${mute(l)}`));
   return rows;
 }
 export function card(run, n = 80, opts = {}) {
@@ -55,7 +56,7 @@ export function card(run, n = 80, opts = {}) {
   return rows;
 }
 /** El resumen de un cambio, archivo a archivo, y si se pide, sus líneas. */
-export function changes(diff, n, full) {
+export function changes(diff, n, full, all) {
   const files = [];
   for (const l of safe(diff).split('\n')) {
     if (l.startsWith('diff --git ')) files.push({ name: l.replace(/^diff --git a\/.* b\//, ''), add: 0, del: 0, rows: [], body: false });
@@ -63,9 +64,12 @@ export function changes(diff, n, full) {
     if (!f) continue;
     if (l.startsWith('@@')) { f.body = true; f.rows.push(codex(fit(l, n))); } else if (f.body && l.startsWith('+')) { f.add++; f.rows.push(good(fit(l, n))); } else if (f.body && l.startsWith('-')) { f.del++; f.rows.push(bad(fit(l, n))); } else if (f.body) f.rows.push(mute(fit(l, n)));
   }
+  // Si el cambio es enorme llega recortado: la lista y los totales salen de lo que cuenta git.
+  const missing = (all ?? []).filter((x) => !files.some((f) => safe(x.name) === f.name));
+  for (const x of all ?? []) { const f = files.find((y) => y.name === safe(x.name)); if (f) Object.assign(f, { add: x.add, del: x.del }); else files.push({ name: safe(x.name), add: x.add, del: x.del, rows: [mute('  No cabe aquí')] }); }
   const add = files.reduce((s, f) => s + f.add, 0), del = files.reduce((s, f) => s + f.del, 0);
   const row = (f) => `  ${pad(good(`+${f.add}`), 6)}${pad(bad(`−${f.del}`), 6)} ${fit(f.name, n - 16)}`;
-  return [...(full ? files.flatMap((f) => [row(f), ...f.rows, '']) : files.map(row)), files.length ? `  ${mute(`${files.length} ${files.length === 1 ? 'archivo' : 'archivos'}, +${add} −${del}`)}` : mute('  Sin cambios.')].join('\n');
+  return [...(full ? files.flatMap((f) => [row(f), ...f.rows, '']) : files.map(row)), files.length ? `  ${mute(`${files.length} ${files.length === 1 ? 'archivo' : 'archivos'}, +${add} −${del}`)}` : mute('  Sin cambios.'), ...(full && missing.length ? [bad(`  Es tan grande que no caben todas las líneas: ${missing.length === 1 ? 'falta 1 archivo' : `faltan ${missing.length} archivos`}. Ábrelos en la copia de trabajo.`)] : [])].join('\n');
 }
 
 /** ¿Es el mismo sitio? En Mac y Linux se llega a menudo a una carpeta a través de un enlace. */
@@ -81,7 +85,7 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   /* ---------- Motor ---------- */
   async function api(method, url, body) {
     let r;
-    try { r = await fetch(BASE + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) }); } catch { throw new Error('No hay conexión con LinkAIs. La recupero en un momento.'); }
+    try { r = await fetch(BASE + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) }); } catch { throw Object.assign(new Error('No hay conexión con LinkAIs. La recupero en un momento.'), { away: true }); }
     const data = await r.json();
     if (!r.ok) throw new Error(data.error ?? `Error ${r.status}`);
     return data;
@@ -106,7 +110,8 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   /* ---------- Estado ---------- */
   const mine = randomUUID(), screen = new Screen(output), ed = new Editor(), activity = new Map();
   let started = null, project = null, data = null, quota = null, all = [];
-  let seen = 0, posts = 0, shown = '', closed = false, tick = 0, note = '', leaving = 0, sentAt = 0, sent = '';
+  let seen = 0, posts = 0, shown = '', closed = false, tick = 0, note = '', leaving = 0, waiting = '';
+  const sent = []; // lo que ya se ha pintado al enviarlo, para no repetirlo cuando vuelva del motor
   let menu = null; // lo que se elige con flechas: { title, items: [{ label, hint, run }], at }
   let hint = 0; // elegida en la lista de órdenes
   let slashOff = false, answering = null, finish;
@@ -180,10 +185,18 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
     screen.draw(rows, cur, above);
   }
   const out = (text) => draw(text);
-  const flash = (text) => { note = text; draw(); setTimeout(() => { if (note === text) { note = ''; draw(); } }, 2500).unref(); };
+  const flash = (text) => { text = safe(text).replace(/\s+/g, ' '); note = text; draw(); setTimeout(() => { if (note === text) { note = ''; draw(); } }, 2500).unref(); };
   const pick = (title, items, at = 0) => new Promise((ok) => { menu = { title, at, items: items.map((x) => ({ ...x, run: async () => { menu = null; ok(x.value ?? true); await x.run?.(); } })), close: () => { menu = null; ok(null); } }; draw(); });
   /** Sí o no. Sin una terminal de verdad delante se contesta escribiendo. */
-  const ask = (q, yes) => (LIVE ? pick(q, [{ label: 'No', value: 'no' }, { label: yes, value: 'si' }], 1).then((v) => v === 'si') : new Promise((ok) => { answering = ok; out(`${q} (s/n)`); }));
+  const ask = (q, yes, at = 1) => {
+    if (LIVE) return pick(q, [{ label: 'No', value: 'no' }, { label: yes, value: 'si' }], at).then((v) => v === 'si');
+    out(`${q} (s/n)`);
+    // La respuesta puede haber llegado antes que la pregunta. Lo que no sea un sí o un no es otra petición, y no se borra nada por ella.
+    const said = (l) => { const yep = /^(s|si|sí)$/i.test(l.trim()); if (!yep && !/^(n|no|)$/i.test(l.trim())) unread.unshift(l); return yep; };
+    return unread.length ? said(unread.shift()) : ended ? false : new Promise((ok) => { answering = (l) => ok(l === null ? false : said(l)); });
+  };
+  const unread = [];
+  let ended = false;
 
   /* ---------- Ponerse al día ---------- */
   let refreshing = null, again = false;
@@ -200,7 +213,8 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
         if (!s.chatting) activity.delete('chat');
         for (const m of s.messages.filter((x) => x.id > seen)) {
           seen = m.id;
-          if (m.author === 'plan' || (m.author === 'user' && m.text === sent && Date.now() - sentAt < 20_000)) { if (m.author === 'user') sent = ''; continue; }
+          if (m.author === 'plan') continue;
+          if (m.author === 'user' && sent.includes(m.text)) { sent.splice(sent.indexOf(m.text), 1); continue; }
           out(message(m.author, m.text, cols()));
         }
         const run = current() ?? s.runs[0];
@@ -215,10 +229,13 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   const post = (p) => { const who = safe(p.author === 'user' ? 'Tú' : p.who), n = cols(); return wrap(`${tint(p.author)(who)} ${mute(plain(md(p.text)).replace(/\s+/g, ' '))}`, n - 4).map((l, i) => `${i ? '   ' : ` ${mute('↳')} `}${l}`).join('\n'); };
   const projects = async () => { all = await api('GET', '/api/projects'); return all; };
   async function open(p) {
-    project = p; data = null; menu = null; activity.clear(); shown = '';
-    if (output.isTTY) output.write(`\x1b]0;${safe(p.name)} · LinkAIs\x07`);
+    menu = null;
+    // Primero se lee y después se cambia todo a la vez: si no, un aviso a mitad pintaría el historial entero.
     const s = await api('GET', `/api/projects/${p.id}`);
-    data = s;
+    project = p; data = s; activity.clear(); sent.length = 0;
+    if (output.isTTY) output.write(`\x1b]0;${safe(p.name)} · LinkAIs\x07`);
+    if (waiting && !ed.text) ed.set(waiting);
+    waiting = '';
     seen = s.messages.at(-1)?.id ?? 0;
     const run = current();
     posts = Math.max(0, ...(run?.board ?? s.runs[0]?.board ?? []).map((x) => x.id));
@@ -236,9 +253,11 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   let told = 0;
   const here = (force, active = true) => { if (!LIVE || (!force && Date.now() - told < 30_000)) return; told = Date.now(); api('POST', '/api/here', { screen: mine, project: project?.id, active }).catch(() => {}); };
 
+  /** El proyecto de esta carpeta, o el de la que la contiene. */
+  const home = () => { for (let d = path.resolve(cwd); ; d = path.dirname(d)) { const p = all.find((x) => same(x.path, d)); if (p || d === path.dirname(d)) return p; } };
   async function choose() {
     await projects();
-    const known = all.some((p) => same(p.path, cwd));
+    const known = !!home();
     if (!LIVE) return out(all.length ? `${all.map((p, i) => `  ${i + 1}. ${p.id === project?.id ? bold(safe(p.name)) : safe(p.name)}  ${mute(safe(p.path))}${p.status ? `  ${codex(RUN[p.status])}` : ''}`).join('\n')}\n${mute('  /proyecto 1 para elegir')}` : mute('  Aún no hay proyectos. Añade uno con /nuevo y la ruta de la carpeta.'));
     const base = path.basename(cwd) || cwd;
     const items = [...all.map((p) => ({ label: safe(p.name), hint: p.status ? RUN[p.status] : short(safe(p.path), 46), run: () => open(p) })), ...(known ? [] : [{ label: `Añadir esta carpeta: ${safe(base)}`, hint: short(safe(cwd), 46), run: () => orders.nuevo('') }])];
@@ -289,12 +308,12 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
       if (!task || !['claude', 'codex', 'local'].includes(who)) throw new Error('Escribe así: /pasar 2 claude');
       await api('POST', `/api/tasks/${task.id}/assign`, { provider: who });
     },
-    tareas: async () => { const run = await job(...OPEN, 'merged'); out(`${card(run, cols(), { now: Date.now(), activity }).join('\n')}\n`); },
+    tareas: async () => { const run = await job(...OPEN, 'merged'); out(`${card(run, cols(), { now: Date.now(), activity, why: true }).join('\n')}\n`); },
     tablon: async () => { const run = await job(...OPEN, 'merged'); out(run.board.length ? `${run.board.map(post).join('\n')}\n` : mute('  El tablón está vacío.\n')); },
     decir: async (arg) => { if (!arg) throw new Error('Escribe así: /decir que no toquen el menú'); await job('running'); await api('POST', `/api/projects/${project.id}/board`, { text: arg }); },
-    cambios: async (arg) => { const run = await job('ready', 'paused'), d = await api('GET', `/api/runs/${run.id}/diff`); out(`${changes(d.diff, cols(), /^todo$/i.test(arg))}${arg ? '' : `\n  ${mute('/cambios todo para verlos línea a línea')}`}\n`); },
+    cambios: async (arg) => { const run = await job('ready', 'paused'), d = await api('GET', `/api/runs/${run.id}/diff`); out(`${changes(d.diff, cols(), /^todo$/i.test(arg), d.files)}${arg ? '' : `\n  ${mute('/cambios todo para verlos línea a línea')}`}\n`); },
     integrar: async () => { const run = await job('ready'); if (await ask(`¿Pasar «${safe(run.title)}» a tu proyecto?`, 'Sí, pasarlo')) { await api('POST', `/api/runs/${run.id}/merge`, {}); out(good('✓ Integrado.\n')); } },
-    descartar: async () => { const run = await job('ready', 'paused'); if (await ask(`¿Borrar «${safe(run.title)}»? No se puede recuperar.`, 'Sí, borrarlo')) await api('POST', `/api/runs/${run.id}/discard`, {}); },
+    descartar: async () => { const run = await job('ready', 'paused'); if (await ask(`¿Borrar «${safe(run.title)}»? No se puede recuperar.`, 'Sí, borrarlo', 0)) await api('POST', `/api/runs/${run.id}/discard`, {}); },
     objetivo: async (arg) => {
       must();
       if (!arg) throw new Error('Escribe así: /objetivo que la tienda acepte cupones');
@@ -331,7 +350,7 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   };
 
   /* ---------- Mandar ---------- */
-  const work = (fn) => Promise.resolve().then(fn).catch((e) => out(`${bad(e.message)}\n`)).then(async () => { if (!closed) { await refresh(); draw(); } });
+  const work = (fn) => Promise.resolve().then(fn).catch((e) => out(`${bad(safe(e.message))}\n`)).then(async () => { if (!closed) { await refresh(); draw(); } });
   async function run(text) {
     text = text.trim();
     if (!text) return;
@@ -342,10 +361,20 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
       if (!order || !Object.hasOwn(orders, name.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, ''))) throw new Error(`No conozco /${name}. Escribe / para ver las órdenes.`);
       return order(rest.join(' ').trim());
     }
+    // Sin proyecto todavía, lo escrito espera en la caja hasta que elijas uno.
+    if (!project && LIVE) { waiting = text; if (!menu) void choose(); return; }
     must();
-    if (LIVE) { sent = text; sentAt = Date.now(); out(message('user', text, cols())); }
-    // Con su número, el motor lo guarda en cola si todavía está contestando a lo anterior.
-    await api('POST', `/api/projects/${project.id}/messages`, { id: randomUUID(), text });
+    if (LIVE) { sent.push(text); out(message('user', text, cols())); }
+    // Con su número, el motor lo guarda en cola si todavía está contestando a lo anterior, y si llega dos veces cuenta una.
+    const to = `/api/projects/${project.id}/messages`, body = { id: randomUUID(), text };
+    for (const end = Date.now() + 12_000; ;) {
+      try { return await api('POST', to, body); } catch (e) {
+        if (e.away && Date.now() < end && !closed) { flash('Recuperando la conexión…'); await new Promise((ok) => setTimeout(ok, 500)); continue; }
+        if (sent.includes(text)) sent.splice(sent.indexOf(text), 1);
+        if (LIVE && !ed.text) ed.set(text);
+        throw e.away ? new Error('No se ha enviado: LinkAIs no contesta. Lo tienes otra vez en la caja.') : e;
+      }
+    }
   }
   function leave() {
     if (closed) return;
@@ -420,21 +449,23 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
     input.on('keypress', key);
     output.on('resize', resize);
     process.on('exit', restore);
+    for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, leave);
     timer = setInterval(() => { if (chatting() || current()?.status === 'running') { tick++; draw(); } }, 120);
     input.once('end', leave);
   } else {
     // Sin una terminal delante (una tubería o un guion): renglón a renglón.
     rl = readline.createInterface({ input });
     rl.on('line', (l) => {
-      if (answering) { const done = answering; answering = null; return done(/^s/i.test(l.trim())); }
-      queue = queue.then(() => (closed ? null : work(() => run(l))));
+      if (answering) { const done = answering; answering = null; done(l); if (!unread.length) return; } else unread.push(l);
+      queue = queue.then(() => (closed || !unread.length ? null : work(() => run(unread.shift()))));
     });
-    rl.on('close', () => { if (answering) { const done = answering; answering = null; done(false); } queue.then(leave); });
+    rl.on('close', () => { ended = true; if (answering) { const done = answering; answering = null; done(null); } queue.then(leave); });
   }
   ready = Promise.resolve().then(async () => {
-    const p = (await projects()).find((x) => same(x.path, cwd));
+    await projects();
+    const p = home();
     if (p) await open(p); else await choose();
-  }).catch((e) => out(`${bad(e.message)}\n`)).finally(() => { opening = false; draw(); });
+  }).catch((e) => out(`${bad(safe(e.message))}\n`)).finally(() => { opening = false; draw(); });
   queue = Promise.all([ready, queue]);
   if (argv.length) queue = queue.then(() => work(() => run(argv.join(' '))));
 
@@ -469,7 +500,7 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   clearInterval(timer); clearInterval(clock);
   stop.abort();
   await listen.catch(() => {});
-  if (LIVE) { input.off('keypress', key); output.off('resize', resize); process.off('exit', restore); restore(); input.pause(); }
+  if (LIVE) { input.off('keypress', key); output.off('resize', resize); process.off('exit', restore); for (const s of ['SIGTERM', 'SIGHUP']) process.off(s, leave); restore(); input.pause(); }
   rl?.close();
   // El motor que arranqué se apaga, salvo que quede trabajo en marcha o lo use otra pantalla.
   if (started) {
@@ -485,7 +516,13 @@ if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   if (argv.some((a) => ['--ayuda', '--help', '-h'].includes(a))) {
     setColor(!!process.stdout.isTTY && !process.env.NO_COLOR);
-    console.log(`\n  ${bold('linkais')}                  abre LinkAIs en esta carpeta\n  ${bold('linkais "añade cupones"')}  la abre y pide eso\n  ${bold('linkais --parar')}          cierra el motor, si se quedó en marcha\n\n${COMMANDS.map(([c, d]) => `  ${codex(c.padEnd(12))}${d}`).join('\n')}\n\n${KEYS.map(([k, d]) => `  ${k.padEnd(12)}${d}`).join('\n')}\n`);
+    console.log(`\n  ${bold('linkais')}                  abre LinkAIs en esta carpeta\n  ${bold('linkais "añade cupones"')}  la abre y pide eso\n  ${bold('linkais --version')}        dice qué versión tienes\n  ${bold('linkais --parar')}          cierra el motor, si se quedó en marcha\n\n${COMMANDS.map(([c, d]) => `  ${codex(c.padEnd(12))}${d}`).join('\n')}\n\n${KEYS.map(([k, d]) => `  ${k.padEnd(12)}${d}`).join('\n')}\n`);
+  } else if (argv.some((a) => ['--version', '-v'].includes(a))) {
+    console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
+  } else if (argv.some((a) => /^--?[\p{L}\d-]+$/u.test(a) && !(argv.includes('--parar') && ['--parar', '--ya'].includes(a)))) {
+    // Una opción mal escrita no es una petición: gastaría cuota.
+    console.error('No conozco esa opción. Mira «linkais --ayuda».');
+    process.exitCode = 1;
   } else if (argv.includes('--parar')) {
     const to = `http://127.0.0.1:${Number(process.env.AIP_PORT) || 4317}/api/quit`;
     const r = await fetch(to, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ force: argv.includes('--ya') }) }).catch(() => null);

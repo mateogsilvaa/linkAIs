@@ -1,10 +1,10 @@
 # Cómo está hecho LinkAIs
 
-Versión 0.2.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
+Versión 0.2.1. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 
-Una aplicación personal para Windows que coordina Claude y Codex en proyectos de software grandes. Usa las suscripciones, no claves de API. Tú escribes en el chat de cada proyecto, las IAs proponen un plan y se reparten el trabajo, y tú apruebas dos veces: el plan antes de empezar y el resultado antes de integrarlo.
+Una aplicación personal para Windows, Mac y Linux que coordina Claude y Codex en proyectos de software grandes. Usa las suscripciones, no claves de API. Tú escribes en el chat de cada proyecto, las IAs proponen un plan y se reparten el trabajo, y tú apruebas dos veces: el plan antes de empezar y el resultado antes de integrarlo.
 
 Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y a Codex, y lo que hagan las conexiones o la búsqueda en internet si las activas.
 
@@ -169,7 +169,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 
 ### Datos
 
-En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y las sesiones de las cuentas añadidas (`cuentas/`) y los datos de su ventana (`ventana/`). Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `chunks` (índice de búsqueda), `inbox` (mensajes del móvil) y `kv` (topes, cuentas, tutorial y móviles vinculados).
+En `~/.aiplatform`: la base de datos, las copias de trabajo (`worktrees/`), el historial de las carpetas sin git (`local/`), el registro de la app (`app.log`) y las sesiones de las cuentas añadidas (`cuentas/`) y los datos de su ventana (`ventana/`). Lo de usar y tirar va a `tmp/`, que se vacía al arrancar. Si se abre un segundo motor con la misma carpeta, se cierra sin tocar los trabajos del primero. Las tablas son `projects`, `messages`, `runs`, `tasks`, `usage`, `memory`, `board` (tablón), `chunks` y `notes` (índice de búsqueda y resúmenes), `inbox` (mensajes en cola) y `kv` (topes, cuentas, tutorial y móviles vinculados).
 
 ## Carpetas sin git
 
@@ -193,7 +193,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 
 - **Cuándo.** El orquestador emite `notice` si un plan espera el visto bueno, un trabajo termina o se para solo, un objetivo acaba o se bloquea, y si llega una respuesta. Nunca por algo que haces tú (`tell` en `src/orchestrator.js`).
 - **A quién.** Cada pantalla dice qué proyecto mira y si la estás usando (`POST /api/here`). Si alguna lo tiene delante, no sale nada. A los dos minutos sin tocarla, ya no cuenta.
-- **En el ordenador** (`src/notify.js`). Aviso de Windows, `osascript` en Mac o `notify-send` en Linux. En Windows, pulsarlo abre `linkais://p/<proyecto>`.
+- **En el ordenador** (`src/notify.js`). Aviso de Windows, `osascript` en Mac o `notify-send` en Linux. En Windows, pulsarlo abre `linkais://p/<proyecto>` si está `LinkAIs.exe`; si no, el panel en el navegador. También avisa cuando se vincula un móvil.
 - **En el móvil.** Web Push con `node:crypto`, sin dependencias: cifrado RFC 8291 y firma VAPID. Solo se envía a los servicios de Apple, Google, Mozilla y Microsoft.
 
 ## Terminal
@@ -221,10 +221,10 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 1. **Las IAs locales dependen de lo libre que esté el PC.** «Mejorar petición» tardó 14 segundos en frío, 4 precalentando y menos de 2 con el modelo cargado; con el PC compilando llegó a 123. Contestar tardó 41 segundos en esas mismas condiciones.
 2. **«Mejorar petición» lo hace un modelo pequeño.** Conviene leer el resultado antes de enviarlo; el mismo botón devuelve tu texto.
 3. **Sin una de las dos IAs no hay revisión cruzada.** Revisa la misma que hizo el cambio. El panel lo marca como autorrevisión en la tarea, antes de integrar y en la ventana de cambios, y no cuenta como acierto en los resultados.
-4. **En cambios muy grandes,** quien revisa recibe solo los primeros 120.000 caracteres, aunque puede leer los archivos.
+4. **En cambios muy grandes,** quien revisa recibe como mucho 70.000 caracteres, y 14.000 de cada archivo, aunque puede leer los archivos.
 5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
 6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`.
-7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. La versión de Claude está fijada; la de Codex es la instalada (0.180.0 al probarlo).
+7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. Desde el código, la versión de Claude está fijada; la app instalada usa la que tengas. La de Codex es siempre la instalada (0.180.0 al probarlo).
 8. **Sin probar:** «Arreglar permisos» con el aviso real de administrador (sí con las mismas órdenes sin él), conectores que piden iniciar sesión en una web, los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
 9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.
 

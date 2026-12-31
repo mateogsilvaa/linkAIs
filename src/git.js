@@ -11,6 +11,8 @@ export const git = (cwd, ...args) => call(cwd, args);
 // Tus ajustes de git no deben cambiar lo que LinkAIs lee: colores, prefijos de los cambios o nombres con tildes escritos en clave.
 const PLAIN = ['core.quotepath=off', 'color.ui=false', 'diff.noprefix=false', 'diff.mnemonicPrefix=false'].flatMap((x) => ['-c', x]);
 const ENV = { LANGUAGE: 'en', GIT_TERMINAL_PROMPT: '0' }; // los avisos se reconocen en inglés, y nadie puede contestar a una pregunta
+// En las copias de trabajo no se firma ni se ejecuta ningún gancho del proyecto: no están preparados para ellas y las pararían.
+const QUIET = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false'];
 async function call(cwd, args, input, onOut) {
   try {
     const at = apart.get(cwd);
@@ -20,7 +22,7 @@ async function call(cwd, args, input, onOut) {
     const { stdout } = await job;
     return stdout.replace(/\s+$/, '');
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Error(fs.existsSync(cwd) ? 'No encuentro git en este ordenador.' : `La carpeta ya no existe: ${cwd}`);
+    if (e.code === 'ENOENT') throw new Error(fs.existsSync(cwd) ? 'No encuentro git en este ordenador. Instálalo desde git-scm.com y vuelve a abrir LinkAIs.' : `La carpeta ya no existe: ${cwd}`);
     throw new Error(`git ${args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c')}: ${(e.stderr || e.stdout || e.message).trim()}`);
   }
 }
@@ -31,6 +33,18 @@ export async function patch(cwd, from) {
     if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return e.stdout;
     throw new Error(`git diff: ${(e.stderr || e.message).trim()}`);
   }
+}
+
+/** Cuánto cambia cada archivo, estén o no sus líneas en `patch`. */
+export async function counts(cwd, from) {
+  const out = [], parts = (await git(cwd, 'diff', '--numstat', '-z', from, 'HEAD')).split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const m = parts[i].match(/^(\d+|-)\t(\d+|-)\t([^]*)$/);
+    if (!m) continue;
+    // Si ha cambiado de nombre, el viejo y el nuevo van aparte.
+    out.push({ name: m[3] || parts[i += 2], add: Number(m[1]) || 0, del: Number(m[2]) || 0 });
+  }
+  return out;
 }
 
 export async function isRepoRoot(dir) {
@@ -142,7 +156,7 @@ const listed = async (wt) => { try { return path.join(await git(wt, 'rev-parse',
 const readHeavy = async (wt) => { try { return JSON.parse(fs.readFileSync(await listed(wt), 'utf8')); } catch { return null; } };
 const quoted = (f) => `"/${f.replace(/[\\*?[\]]/g, '\\$&').replace(/["\\]/g, '\\$&')}"`;
 
-/** Con `near`, los toma de esa otra copia sin duplicarlos en el disco: sirve entre copias de un mismo trabajo, nunca con tu carpeta. */
+/** Con `near`, los toma de esa otra copia del mismo trabajo. Si no caben otra vez, los comparte con ella; con tu carpeta, nunca. */
 async function bring(repo, wt, onStep, near) {
   const gitdir = apart.get(repo);
   if (!gitdir) return;
@@ -150,7 +164,7 @@ async function bring(repo, wt, onStep, near) {
   if (near && !Object.keys(there?.files ?? {}).length) { if (there) fs.writeFileSync(await listed(wt), JSON.stringify(there)); return; }
   const { heavy = [], left: out } = JSON.parse(fs.readFileSync(path.join(gitdir, 'linkais.json'), 'utf8'));
   const total = heavy.reduce((a, [, n]) => a + n, 0), disk = await fs.promises.statfs(wt);
-  const fits = !!near || disk.bavail * disk.bsize - total > 10e9;
+  const room = disk.bavail * disk.bsize - total > 10e9, fits = !!near || room;
   const files = {};
   if (fits && heavy.length) {
     // Fuera de git en esta copia, también si es una IA quien lo ejecuta. Y su contenido no se compara línea a línea.
@@ -164,7 +178,7 @@ async function bring(repo, wt, onStep, near) {
     onStep({ phase: 'heavy', done, total: heavy.length, part: 0 });
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let x; (x = queue.shift());) {
-        files[x[0]] = near ? await linkHeavy(near, wt, x[0], there.files[x[0]]) : await copyHeavy(repo, wt, x[0]);
+        files[x[0]] = near ? await linkHeavy(near, wt, x[0], there.files[x[0]], room) : await copyHeavy(repo, wt, x[0]);
         done++; sum += x[1];
         if (Date.now() - told > 120) { told = Date.now(); onStep({ phase: 'heavy', done, total: heavy.length, part: sum / (total || 1) }); }
       }
@@ -184,14 +198,16 @@ async function copyHeavy(repo, wt, f) {
     return { from: was, to: stat(to) };
   } catch (e) { if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT'].includes(e.code)) return null; throw e; }
 }
-async function linkHeavy(near, wt, f, was) {
+async function linkHeavy(near, wt, f, was, room) {
   if (!was) return null;
   const from = path.join(near, f), to = path.join(wt, f);
   // Si el trabajo ya lo había cambiado, git acaba de ponerlo aquí.
   if (!stat(to)) {
     try {
       await fs.promises.mkdir(path.dirname(to), { recursive: true });
-      await fs.promises.link(from, to).catch(() => fs.promises.copyFile(from, to));
+      // Compartido, lo que una IA escriba encima lo verían las demás. Donde el disco sabe, la copia no ocupa hasta que cambia.
+      const copy = () => fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE);
+      await (room ? copy() : fs.promises.link(from, to).catch(copy));
     } catch (e) { if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT'].includes(e.code)) return null; throw e; }
   }
   return { from: was.from, to: stat(to) };
@@ -212,8 +228,15 @@ export async function addWorktree(repo, dir, branch, onStep = () => {}) {
   const sha = await git(repo, 'rev-parse', 'HEAD');
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   onStep({ phase: 'tree' });
-  await git(repo, 'worktree', 'add', '-b', branch, dir, sha);
-  try { await bring(repo, dir, onStep); } catch (e) {
+  // La rama lleva el número y la hora del trabajo: si ya está, es de un intento que se quedó a medias. Una carpeta de otra rama no se borra: se aparta.
+  if (fs.existsSync(dir) && await (fs.existsSync(path.join(dir, '.git')) ? git(dir, 'symbolic-ref', '--short', 'HEAD').catch(() => '') : '') !== branch) {
+    const aside = `${dir}-antes-${Date.now()}`;
+    try { fs.renameSync(dir, aside); } catch (e) { throw new Error(`No he podido preparar la copia de trabajo: hay otra en ${dir} y no se deja apartar. ${e.message}`); }
+    await git(repo, 'worktree', 'repair', aside).catch(() => {});
+    await git(repo, 'worktree', 'prune');
+  }
+  if (fs.existsSync(dir) || await git(repo, 'rev-parse', '-q', '--verify', `refs/heads/${branch}`).then(() => true, () => false)) await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {});
+  try { await git(repo, ...QUIET, 'worktree', 'add', '-b', branch, dir, sha); await bring(repo, dir, onStep); } catch (e) {
     await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {});
     throw new Error(`No he podido preparar la copia de trabajo. ${e.message}`);
   }
@@ -224,7 +247,7 @@ export async function addWorktree(repo, dir, branch, onStep = () => {}) {
 export async function addSlot(repo, dir, branch, sha, near) {
   if (!fs.existsSync(path.join(dir, '.git'))) {
     await git(repo, 'worktree', 'prune');
-    await git(repo, 'worktree', 'add', '-B', branch, dir, sha);
+    await git(repo, ...QUIET, 'worktree', 'add', '-B', branch, dir, sha);
     try { await bring(repo, dir, () => {}, near); } catch (e) { await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {}); throw new Error(`No he podido preparar otra copia de trabajo. ${e.message}`); }
   }
   await unlock(dir);
@@ -238,7 +261,7 @@ export async function fold(main, slot, branch, title, from) {
   if (half.length) return half;
   const sha = await git(main, 'rev-parse', 'HEAD');
   try {
-    await git(slot, ...(await author(slot)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', 'Trae lo de las demás IAs', sha);
+    await git(slot, ...(await author(slot)), ...QUIET, 'merge', '--no-ff', '--no-verify', '-m', 'Trae lo de las demás IAs', sha);
   } catch (e) {
     const files = (await git(slot, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter(Boolean);
     if (!files.length) { await git(slot, 'merge', '--abort').catch(() => {}); throw e; }
@@ -246,7 +269,7 @@ export async function fold(main, slot, branch, title, from) {
   }
   await unlock(main);
   await git(main, 'reset', '--hard');
-  await git(main, ...(await author(main)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', `Junta: ${title}`, branch);
+  await git(main, ...(await author(main)), ...QUIET, 'merge', '--no-ff', '--no-verify', '-m', `Junta: ${title}`, branch);
   return [];
 }
 
@@ -267,16 +290,35 @@ export async function reviewDiff(wt, from, max = 70_000) {
 /** Sin nombre y correo git no guarda nada: en un ordenador nuevo firma LinkAIs. */
 const author = async (dir) => ((await git(dir, 'config', 'user.email').catch(() => '')) ? [] : ['-c', 'user.name=LinkAIs', '-c', 'user.email=linkais@localhost']);
 
+/** Un repositorio que una IA haya creado dentro de la copia. Git guardaría solo una referencia y sus archivos se perderían: entran como los demás. */
+const flat = (p) => p.normalize('NFC').toLowerCase(), real = (p) => flat(fs.realpathSync.native(p)), store = async (dir) => real(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+/** Devuelve lo que no debe entrar: accesos a carpetas de fuera, que pueden ser repositorios tuyos, y otras copias de este mismo proyecto. De esas no se toca nada. */
+async function flatten(wt) {
+  const out = new Set(), root = real(wt);
+  for (let n = 0; n < 5; n++) {
+    const inner = (await git(wt, 'ls-files', '-o', '--exclude-standard', '-z')).split('\0').filter((f) => f.endsWith('/') && !out.has(f) && fs.existsSync(path.join(wt, f, '.git')));
+    if (!inner.length) break;
+    for (const f of inner) {
+      const at = path.join(wt, f), dot = path.join(at, '.git');
+      // Sin pasar por ningún acceso directo: si su sitio de verdad es otro, no es de esta copia.
+      const mine = real(at) === path.join(root, flat(f)).replace(/[\\/]+$/, '') && !fs.lstatSync(dot).isSymbolicLink();
+      const twin = mine && fs.lstatSync(dot).isFile() && await store(at).then(async (x) => x === await store(wt), () => false);
+      if (!mine || twin) out.add(f); else fs.rmSync(dot, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+  return [...out];
+}
+
 export async function commitAll(wt, message) {
+  const not = await flatten(wt);
   const h = await readHeavy(wt);
   const changed = h ? Object.keys(h.files).filter((f) => { const now = stat(path.join(wt, f)); return now && !same(now, h.files[f].to); }) : [];
   if (changed.length) await pathspec(wt, ['add', '-f'], changed);
-  await git(wt, 'add', '-A');
+  await git(wt, 'add', '-A', ...(not.length ? ['--', '.', ...not.map((f) => `:(exclude,literal)${f.slice(0, -1)}`)] : []));
   // Una unión a medias se cierra aunque el resultado sea igual que antes: si no, git olvidaría que se hizo.
   const joining = await git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').then(() => true, () => false);
-  if (!joining && !(await git(wt, 'status', '--porcelain'))) return null;
-  // Son commits de una copia de trabajo: los ganchos y la firma del proyecto no están preparados para ella y la pararían.
-  await git(wt, ...(await author(wt)), '-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', message);
+  if (!joining && !(await git(wt, 'diff', '--cached', '--name-only'))) return null;
+  await git(wt, ...(await author(wt)), ...QUIET, 'commit', '--no-verify', '-m', message);
   return git(wt, 'rev-parse', 'HEAD');
 }
 
@@ -292,6 +334,8 @@ export async function resetWorktree(wt, repo) {
   const off = Object.keys(h.files).filter((f) => !same(stat(path.join(wt, f)), h.files[f].to));
   if (!off.length) return;
   const saved = new Set((await git(wt, 'ls-files', '-z')).split('\0'));
+  // Antes se quita: si el disco obligó a compartirlo con otra copia, copiar encima cambiaría también la suya.
+  for (const f of off) if (!saved.has(f)) fs.rmSync(path.join(wt, f), { force: true });
   for (const f of off) if (!saved.has(f)) h.files[f] = (await copyHeavy(repo, wt, f)) ?? h.files[f];
   fs.writeFileSync(await listed(wt), JSON.stringify(h));
 }
@@ -340,7 +384,7 @@ export async function bringBase(repo, run) {
   await commitAll(run.worktree, `A medias: ${run.title}`);
   const sha = await git(repo, 'rev-parse', run.base);
   try {
-    await git(run.worktree, ...(await author(run.worktree)), '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-verify', '-m', 'Trae los cambios del proyecto', sha);
+    await git(run.worktree, ...(await author(run.worktree)), ...QUIET, 'merge', '--no-ff', '--no-verify', '-m', 'Trae los cambios del proyecto', sha);
     return { sha, files: await marked(run.worktree, sha, 'HEAD') };
   } catch (e) {
     const files = (await git(run.worktree, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter(Boolean);
@@ -364,7 +408,7 @@ export async function mergeRun(repo, run) {
   try {
     {
       const tracked = new Set((await git(repo, 'ls-files', '-z')).split('\0'));
-      const news = (await git(repo, 'diff', '--name-only', '-z', '--diff-filter=A', run.base_sha, run.branch)).split('\0').filter((f) => f && !tracked.has(f) && stat(path.join(repo, f)));
+      const news = (await git(repo, 'diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', run.base_sha, run.branch)).split('\0').filter((f) => f && !tracked.has(f) && stat(path.join(repo, f)));
       const mine = news.filter((f) => h?.files[f] && !same(stat(path.join(repo, f)), h.files[f].from));
       if (mine.length) throw new Error(`Has cambiado ${mine.map((f) => `«${f}»`).slice(0, 5).join(', ')} mientras las IAs trabajaban en ${mine.length === 1 ? 'él' : 'ellos'}.`);
       // Los que git no conocía: iguales, se cambian sin más; distintos, son tuyos y no se tocan.
@@ -400,6 +444,12 @@ export async function tally(run) {
 export const viewEnv = (dir) => ({ GIT_OPTIONAL_LOCKS: '0', ...(apart.get(dir) ? { GIT_DIR: apart.get(dir), GIT_WORK_TREE: dir } : {}) });
 
 export async function removeWorktree(repo, run, { force = false } = {}) {
-  if (run.worktree && fs.existsSync(run.worktree)) await git(repo, 'worktree', 'remove', '--force', run.worktree);
+  const wt = run.worktree, drop = () => git(repo, 'worktree', 'remove', '--force', wt);
+  if (wt) try { await drop(); } catch (e) {
+    // En Windows, un programa con la carpeta abierta la deja a medio borrar, y git ya no la reconoce.
+    try { fs.rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* puede quedar la carpeta, vacía */ }
+    if (fs.existsSync(path.join(wt, '.git'))) throw e;
+    await (fs.existsSync(wt) ? git(repo, 'worktree', 'prune') : drop().catch(() => {}));
+  }
   await git(repo, 'branch', force ? '-D' : '-d', run.branch);
 }

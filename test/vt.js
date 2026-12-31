@@ -1,6 +1,8 @@
 // Una terminal de mentira: entiende lo que escribe la app, admite teclas y guarda lo que se ve.
 import { PassThrough, Writable } from 'node:stream';
-import { width } from '../src/term.js';
+
+// Su propia medida, sin la de la app: si la app cuenta mal, el dibujo se descoloca y se nota.
+const width = (ch) => (/[\p{Mn}\p{Me}\u200b-\u200d\ufe0f]/u.test(ch) ? 0 : /[\u{1f1e6}-\u{1f1ff}]/u.test(ch) ? 1 : /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60\uffe0-\uffe6]/u.test(ch) ? 2 : 1);
 
 export function vt(columns = 90, rows = 34) {
   const grid = [[]];
@@ -31,7 +33,7 @@ export function vt(columns = 90, rows = 34) {
     ok();
   } });
   Object.assign(out, { isTTY: true, columns, rows });
-  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} });
+  const input = Object.assign(new PassThrough(), { isTTY: true, raw: [], setRawMode(on) { input.raw.push(on); } });
   const text = () => grid.map((l) => l.map(([x]) => x).join('').trimEnd()).join('\n');
   return { input, output: out, text, grid, screen: () => text().split('\n').slice(base()).join('\n'), cursor: () => ({ row: r - base(), col: c, on: cursor }), type: (s) => input.write(s),
     size(w, h) { out.columns = w; out.rows = h; out.emit('resize'); } };

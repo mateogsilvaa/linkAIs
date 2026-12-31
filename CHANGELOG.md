@@ -2,6 +2,28 @@
 
 What changes in each version of LinkAIs. In English, like the rest of the repository's front page.
 
+## 0.2.1 · 31 December 2026
+
+A full review of the engine, the panel, the terminal and the documentation.
+
+### Fixed
+- **Opening LinkAIs twice** no longer pauses the job that is running in the first one.
+- **Work that could be lost.** A git repository created by an AI inside the working copy is now merged with its files; links to folders outside the copy are never touched. A plan approved just as another job ends is no longer skipped. Your ignored files are not overwritten when an AI renames something onto them.
+- **Jobs that got stuck.** Project git hooks, a copy left half made, a program that leaves another one running, or a folder open in another program no longer block a job.
+- What a reviewer leaves behind no longer ends up in the work, and two agents no longer share the same large file.
+- **Codex installed with npm** is found on Windows.
+- **Settings** only saves what you touched, so it no longer turns **Aprobar todo solo** back on, and it keeps what you were writing when you add a connector. That switch and goals always apply to the project named in the window.
+- Sending a message no longer clears the draft of another project. Pressing Enter while they answer now queues the message instead of cancelling the answer.
+- On the phone, a rejected message goes back to the box, Settings and Usage fill in when the PC comes back, and an update can no longer mix files of two versions.
+- **Terminal.** Common emoji no longer break the drawing, a message sent while the engine restarts is not lost or shown twice, answers can be piped, a mistyped option is not sent as a request, and deleting a job starts on "No". Very large changes say which files are missing.
+- Switches and sliders always show the real value. Dialogs with text are not closed by a click outside. Screen readers announce the answers.
+- Connectors that need different keys under the same name give an error instead of mixing them.
+
+### New
+- The PC shows a notice when a phone is linked, and an unlinked phone deletes the conversations it kept.
+- The terminal finds the project from any folder inside it, and `/tareas` shows the model, the effort and why.
+- If neither AI can be reached, the chat says so and has the button to fix it.
+
 ## 0.2.0 · 31 December 2026
 
 ### New

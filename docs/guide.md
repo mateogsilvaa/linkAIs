@@ -78,7 +78,7 @@ To talk to the local AI, click the logo next to the message box and choose **IA 
 
 ## Talk instead of typing
 
-Click the microphone on your PC and accept the download, once: 199 MB. It is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with its small model, from their official pages, and LinkAIs checks both files before using them. From then on the microphone also works on your phone. You always see the text before sending it.
+For now, only if your PC runs Windows. Click the microphone on your PC and accept the download, once: 199 MB. It is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with its small model, from their official pages, and LinkAIs checks both files before using them. From then on the microphone also works on your phone. You always see the text before sending it.
 
 ## If a job cannot be merged
 

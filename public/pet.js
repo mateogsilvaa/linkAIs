@@ -44,8 +44,10 @@ const any = (list) => list[Math.floor(Math.random() * list.length)];
 export function setupPet({ api, toast }) {
   let state = { stage: 'none' }, el = null, spot = null, doing = 'sway', taps = 0, moveAt = 0, drawn = '';
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  // Encima de la caja puede haber una barra con botones: entonces se sube a ella.
+  const base = (s) => (s.sel === '#composer' && ['plus', 'job'].map((id) => document.getElementById(id)).find((n) => n && !n.hidden)) || document.querySelector(s.sel);
   const visible = (s) => {
-    const n = document.querySelector(s.sel);
+    const n = base(s);
     if (!n || n.closest('[hidden]')) return null;
     const r = n.getBoundingClientRect();
     return r.width > 30 && r.top > 60 && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 40 && getComputedStyle(n).visibility !== 'hidden' ? r : null;
@@ -82,9 +84,11 @@ export function setupPet({ api, toast }) {
   function rename(born) {
     const dlg = document.getElementById('dlg');
     const input = h('input', { type: 'text', maxlength: 16, value: called(), 'aria-label': 'Nombre' });
+    input.was = input.value;
     const portrait = h('div', { class: 'portrait', 'aria-hidden': 'true' });
     // Otra copia del dibujo necesita sus propios huecos.
     portrait.innerHTML = `<svg viewBox="0 0 64 56">${draw(state.kind).replaceAll('pet-', 'portrait-')}</svg>`;
+    dlg.className = 'glass';
     dlg.replaceChildren(h('form', { onsubmit: async (e) => { e.preventDefault(); try { apply(await api('POST', '/api/pet', { name: input.value })); dlg.close(); } catch (x) { toast(x.message, { bad: true }); } } },
       portrait, h('h2', {}, born ? `Ha nacido ${KINDS[state.kind].name}` : '¿Cómo se llama?'), h('label', { class: 'field' }, 'Nombre', input),
       h('div', { class: 'btns' }, h('button', { class: 'btn' }, 'Guardar'), h('button', { class: 'btn quiet', type: 'button', onclick: () => dlg.close() }, born ? 'Dejar así' : 'Cancelar'))));

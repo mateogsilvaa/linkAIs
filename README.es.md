@@ -28,7 +28,7 @@ irm https://mateogsilvaa.github.io/linkAIs/instalar.ps1 | iex            # Windo
 curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh       # macOS y Linux
 ```
 
-Sin permisos de administrador y sin claves de API. Necesitas [git](https://git-scm.com), [Claude Code](https://claude.com/claude-code) y [Codex CLI](https://github.com/openai/codex) con tu sesión iniciada.
+Sin permisos de administrador y sin claves de API. Necesitas [git](https://git-scm.com), [Claude Code](https://claude.com/claude-code) y [Codex CLI](https://github.com/openai/codex) con tu sesión iniciada (`claude auth login` y `codex login`).
 
 ## Míralo trabajar
 
@@ -101,13 +101,13 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 | | |
 |---|---|
 | **Qué ejecutas** | El código de este repositorio. La ventana la puedes compilar tú. La descarga de la web lleva el mismo código, ya compilado y con Node. El instalador no está firmado, así que Windows o tu antivirus pueden avisarte. |
-| **Dependencias** | Una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). Si activas el dictado, descarga también whisper.cpp de GitHub y su modelo de Hugging Face. |
+| **Dependencias** | La app instalada usa el Claude Code y el Codex que ya tienes. Desde el código, una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). Si activas el dictado, descarga también whisper.cpp de GitHub y su modelo de Hugging Face. |
 | **Tus contraseñas** | No se piden nunca. Inicias sesión en los programas oficiales de Claude y Codex, y LinkAIs los ejecuta. |
 | **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. Las IAs locales y el dictado no envían nada fuera. |
 | **Telemetría** | Ninguna en LinkAIs. No hay cuenta ni servidor de LinkAIs. |
 | **Red** | Solo escucha en tu ordenador y rechaza peticiones de otras webs. El acceso desde el móvil está apagado hasta que lo activas. Aun así va por tu red privada de Tailscale, y solo entran los móviles que vinculas. Si activas los avisos del móvil, pasan por Apple o Google cifrados, y solo los lee tu móvil. |
 | **Tus archivos** | Las IAs editan una copia aparte. Tu carpeta cambia cuando integras. |
-| **Qué deja en tu PC** | Esta carpeta y `.aiplatform`, en tu carpeta de usuario. Solo arranca con Windows si lo activas. |
+| **Qué deja en tu PC** | La carpeta de la app y `.aiplatform`, en tu carpeta de usuario. El instalador añade también la orden `linkais`, un acceso directo y, en Windows, una entrada en Aplicaciones instaladas. Solo arranca con Windows si lo activas. |
 
 <details>
 <summary><b>El riesgo que sí existe, y cómo desinstalar</b></summary>
@@ -115,7 +115,7 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 
 **El riesgo que sí existe:** en Windows, Claude no tiene sandbox. Ejecuta programas en tu PC con el modo automático de Claude Code, que corta lo que considera peligroso pero puede equivocarse. En los ajustes de cada proyecto puedes limitarlo a una lista corta de comandos; las pruebas y los scripts se seguirían ejecutando. Usa LinkAIs con proyectos en los que confíes. Si activas una conexión MCP, lo que cambie fuera del proyecto no se deshace al descartar un trabajo.
 
-**Para desinstalarla,** desactiva en LinkAIs el acceso desde el móvil y el arranque automático, si los usabas. Ciérrala y borra esta carpeta y `.aiplatform`. Con ella se borran también tu historial y lo que no hayas integrado.
+**Para desinstalarla,** desactiva en LinkAIs el acceso desde el móvil y el arranque automático, si los usabas. Ciérrala. En Windows, desinstálala desde **Configuración → Aplicaciones**. En Mac y Linux, escribe `curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh -s -- --quitar`. Si usaste el ZIP o el código, borra esa carpeta. Después borra `.aiplatform`, en tu carpeta de usuario: con ella se van también tu historial y lo que no hayas integrado.
 
 Hay más en [SECURITY.md](SECURITY.md), en inglés.
 

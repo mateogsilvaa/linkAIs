@@ -466,3 +466,7 @@ body.dropping::after{content:"Suelta aquí tus archivos";position:fixed;inset:14
 @media(max-width:900px){#pet{width:50px;height:44px}}
 @media(prefers-reduced-motion:reduce){#pet,#pet *,.portrait *{animation:none!important;transition:none!important}}
 .links #links-list .links .switch{border-top:1px solid var(--line)}
+/* Los nombres y las rutas largas se parten; nunca se cortan. */
+.panel h2,.panel .mute,dialog h2,dialog p{overflow-wrap:anywhere}
+/* En el ordenador, los avisos no tapan la caja de escribir. */
+@media(min-width:901px){body:has(#v-chat:not([hidden])) #toasts{bottom:118px}}

@@ -27,7 +27,7 @@ export function createQuota({ db, providers, accounts, now = Date.now }) {
     const lim = db.limits()[id];
     const c = await read(a, maxAge);
     // Sin una lectura reciente no se puede garantizar el tope, así que no se gasta.
-    if (!c.data || now() - c.at > USABLE) return `No puedo leer la cuota de ${name}: ${c.error}`;
+    if (!c.data || now() - c.at > USABLE) return `No puedo leer la cuota de ${name}: ${String(c.error ?? 'no contesta').replace(/\.$/, '')}`;
     if (c.data.blocked) return `${name}: ${c.data.blocked}`;
     for (const w of c.data.windows) {
       if (lim[w.id] <= 0) return `Tienes el tope de ${NAMES[id]} en 0 %, así que LinkAIs no lo usa. Súbelo en Consumo`;

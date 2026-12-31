@@ -88,6 +88,8 @@ export function createPhone({ S, api, toast, store, clips, dialog, closeDialog, 
   async function pair(code) { await api('POST', '/api/pair', { code, name: thisPhone() }); store.set('paired', true); location.replace('/'); }
   function askCode(error = '') {
     store.set('paired', false);
+    // Ya no está vinculado: las conversaciones guardadas se borran. Lo escrito y sin enviar se queda.
+    for (const k of Object.keys(localStorage)) if (k.startsWith('last:')) localStorage.removeItem(k);
     const msg = h('p', { class: 'bad', role: 'alert' }, error);
     const input = h('input', { id: 'pair', name: 'code', autocomplete: 'one-time-code', autocapitalize: 'characters', spellcheck: 'false', maxlength: 9, required: true, placeholder: 'ABCD 2345', 'aria-label': 'Código' });
     page(h('h1', {}, 'Vincula este móvil'), h('p', {}, 'En tu ordenador, abre LinkAIs y ve a Ajustes, Móvil. Escribe aquí el código que aparece.'),
@@ -133,6 +135,7 @@ export function createPhone({ S, api, toast, store, clips, dialog, closeDialog, 
           if (e.away || e.status === 401) break;
           drop();
           const d = store.get('drafts', {}); d[m.projectId] = [d[m.projectId], m.text].filter(Boolean).join('\n\n'); store.set('drafts', d);
+          if (m.projectId === S.id) document.getElementById('msg').value = d[m.projectId];
           clips.back(m.projectId, m.files);
           toast(`No se ha podido enviar un mensaje y lo he dejado en su borrador. ${e.message}`, { bad: true });
         }

@@ -23,7 +23,7 @@ export const COOKIE = '__Host-linkais';
 export function createRemote({ db, listen, close, onRevoke = () => {}, exe, ts = tailscale, reg = registry }) {
   const conf = () => ({ on: false, https: 443, host: '', devices: [], ...db.kv('remote') });
   const save = (v) => db.setKv('remote', { ...conf(), ...v });
-  let code = null;
+  let code = null, port = null; // el puerto en el que se atiende al móvil, si está abierto
 
   /** Qué falta para poder conectarse: missing, login o ready. */
   async function network() {
@@ -39,7 +39,7 @@ export function createRemote({ db, listen, close, onRevoke = () => {}, exe, ts =
   async function status() {
     const c = conf(), n = await network();
     const live = c.on && code && code.until > Date.now() ? { code: code.value, until: code.until } : {};
-    const working = c.on && n.state === 'ready' && c.host === n.name && !!targetOf(await served(), n.name, c.https);
+    const working = c.on && n.state === 'ready' && c.host === n.name && !!port && targetOf(await served(), n.name, c.https) === `http://127.0.0.1:${port}`;
     return { on: c.on, state: n.state, working, url: c.on ? urlOf(c) : null, ...live, devices: c.devices.map(({ id, name, at, seen }) => ({ id, name, at, seen })), autostart: await autostart() };
   }
 
@@ -47,21 +47,22 @@ export function createRemote({ db, listen, close, onRevoke = () => {}, exe, ts =
     const n = await network();
     if (n.state === 'missing') throw new Error('Primero instala Tailscale en este ordenador.');
     if (n.state !== 'ready') throw new Error('Abre Tailscale en este ordenador e inicia sesión.');
-    const target = `http://127.0.0.1:${await listen()}`;
+    port = await listen();
+    const target = `http://127.0.0.1:${port}`;
     const s = await served();
     // Nunca se pisa algo que ya compartas, ni se usa un puerto abierto a todo internet.
-    const port = [443, 8443, 10000].find((p) => !s.AllowFunnel?.[`${n.name}:${p}`] && (!s.TCP?.[p] || targetOf(s, n.name, p) === target));
-    const undo = () => { if (!conf().on) close(); };
-    if (!port) { undo(); throw new Error('Tailscale ya usa sus tres puertos para otras cosas. Libera uno y vuelve a intentarlo.'); }
-    const r = await ts(['serve', '--bg', '--yes', `--https=${port}`, target]);
-    if (!r.ok || targetOf(await served(), n.name, port) !== target) {
+    const at = [443, 8443, 10000].find((p) => !s.AllowFunnel?.[`${n.name}:${p}`] && (!s.TCP?.[p] || targetOf(s, n.name, p) === target));
+    const undo = () => { if (!conf().on) { close(); port = null; } };
+    if (!at) { undo(); throw new Error('Tailscale ya usa sus tres puertos para otras cosas. Libera uno y vuelve a intentarlo.'); }
+    const r = await ts(['serve', '--bg', '--yes', `--https=${at}`, target]);
+    if (!r.ok || targetOf(await served(), n.name, at) !== target) {
       undo();
       // La primera vez, Tailscale pide activar HTTPS en su web.
       const link = `${r.out}\n${r.err}`.match(/https:\/\/login\.tailscale\.com\/\S+/)?.[0];
       if (link) return { link };
       throw new Error(`Tailscale no ha podido crear el enlace. ${r.err.trim().slice(0, 200)}`.trim());
     }
-    save({ on: true, https: port, host: n.name });
+    save({ on: true, https: at, host: n.name });
     newCode();
     return {};
   }
@@ -70,7 +71,7 @@ export function createRemote({ db, listen, close, onRevoke = () => {}, exe, ts =
     const c = conf();
     code = null;
     save({ on: false, devices: [] });
-    close();
+    close(); port = null;
     await ts(['serve', `--https=${c.https}`, 'off']);
     onRevoke(null);
   }
@@ -116,6 +117,6 @@ export function createRemote({ db, listen, close, onRevoke = () => {}, exe, ts =
     status, enable, disable, newCode, pair, device, revoke, setAutostart,
     host: () => { const c = conf(); return c.on ? urlOf(c).slice(8) : null; },
     /** Al abrir LinkAIs: vuelve a atender en la misma dirección que ya conocen tus móviles. */
-    start: async () => { if (conf().on) await listen(); },
+    start: async () => { if (conf().on) port = await listen(); },
   };
 }

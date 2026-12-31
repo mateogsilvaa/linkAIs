@@ -234,7 +234,7 @@ const MODELS = [
     () => [h('q', {}, L('pon cupones en la tienda q no se puedan repetir', 'add coupons to the shop that cant be reused')), h('p', {}, L('Añade cupones de descuento a la tienda. Cada cliente puede usar un cupón una sola vez.', 'Add discount coupons to the shop. Each customer can use a coupon only once.'))]],
   ['chat', ['Analizar', 'Analyse'], 'qwen3.5:9b', '6,6 GB', ['Habla con ella cuando quieras o pídele un contexto en Markdown: Claude y Codex lo leerán entero. Nunca modifica archivos.', 'Chat with it whenever you like, or ask for a Markdown brief that Claude and Codex will read in full. It never changes files.'],
     () => [h('q', {}, L('¿Qué hace total.js?', 'What does total.js do?')), h('p', {}, L('Suma los productos del carrito, aplica el descuento y redondea a dos decimales.', 'It adds up the basket, applies the discount and rounds to two decimals.'))]],
-  ['mic', ['Dictar', 'Dictate'], 'whisper small', '199 MB', ['Habla en vez de escribir, en el ordenador o en el móvil. Tu voz se pasa a texto en tu PC y no se guarda.', 'Talk instead of typing, on your PC or your phone. Your voice becomes text on your PC and is not kept.'],
+  ['mic', ['Dictar', 'Dictate'], 'whisper small', '199 MB', ['Habla en vez de escribir, en el ordenador o en el móvil. Tu voz se pasa a texto en tu PC y no se guarda. De momento, solo con Windows.', 'Talk instead of typing, on your PC or your phone. Your voice becomes text on your PC and is not kept. Windows PCs only for now.'],
     () => [h('q', {}, L('«…añade un botón para cancelar…»', '“…add a cancel button…”')), h('p', {}, L('Añade un botón para cancelar la reserva y haz el commit cuando termines.', 'Add a button to cancel the booking, and commit when you are done.'))]],
 ];
 let model = 0;
@@ -290,12 +290,14 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTheme)
 
 const texts = [...document.querySelectorAll('[data-en]')].map((el) => [el, el.innerHTML, el.dataset.en]);
 const labels = [...document.querySelectorAll('[data-en-label]')].map((el) => [el, el.getAttribute('aria-label'), el.dataset.enLabel]);
+const alts = [...document.querySelectorAll('[data-en-alt]')].map((el) => [el, el.alt, el.dataset.enAlt]);
 const title = document.title;
 function speak() {
   document.documentElement.lang = lang;
   document.title = L(title, 'LinkAIs: Claude and Codex on the same team');
   for (const [el, es, en] of texts) el.innerHTML = L(es, en);
   for (const [el, es, en] of labels) el.setAttribute('aria-label', L(es, en));
+  for (const [el, es, en] of alts) el.alt = L(es, en);
   $('lang').textContent = L('EN', 'ES'); $('lang').lang = L('en', 'es'); $('lang').setAttribute('aria-label', L('Switch to English', 'Cambiar a español'));
   drawDemo(); drawSteps(); drawSplit(); drawJobs(); drawModels(); drawTheme(); drawCopy('open'); menu(false); placePill();
 }

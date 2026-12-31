@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { agentEnv } from './config.js';
-import { GROUP, killTree } from './proc.js';
+import { GROUP, killTree, letGo } from './proc.js';
 
 // Comprobar no necesita una IA: LinkAIs ejecuta las pruebas del proyecto y solo gasta cuota si algo falla.
 const SAFE = /^(npm test|npm run [\w:-]+|node --test(?: [\w./*-]+)*|python -m pytest(?: [\w./-]+)*|cargo test|go test \.\/\.\.\.)$/;
@@ -29,6 +29,7 @@ export function runProof(root, { dir, cmd }, signal, ms = 240_000) {
     const end = (code) => { clearTimeout(timer); signal?.removeEventListener('abort', cut); signal?.aborted ? reject(signal.reason) : resolve({ ok: code === 0 && !late, log: late ? `${log}\n(cortado: tardaba más de ${ms / 60_000} minutos)` : log }); };
     child.on('error', (e) => { log += e.message; end(1); });
     child.on('close', end);
+    letGo(child);
   });
 }
 /** Del registro, los fallos con algo de contexto; si no se reconocen, el final. */

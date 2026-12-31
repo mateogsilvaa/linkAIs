@@ -12,8 +12,8 @@ import { discover, publicView, claudeConfig, codexConfig } from '../src/connecti
 export const T = (o = {}) => ({ key: 't1', title: 'Crear a', instructions: 'crea a.txt', kind: 'write', provider: 'codex', model: 'cx', effort: 'low', subagents: false, needs_review: true, depends_on: [], connections: [], reason: 'x', ...o });
 export const until = async (fn, what) => {
   // Por tiempo y con margen: con el ordenador ocupado, cada git puede tardar varios segundos.
-  for (const end = Date.now() + 60_000; Date.now() < end;) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
-  assert.fail(`No llegó a: ${what}`);
+  for (const end = Date.now() + 120_000; Date.now() < end;) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
+  assert.fail(`No llegó a: ${typeof what === 'function' ? await what() : what}`);
 };
 
 export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], check = '', opinion, goal, system, login, models, desktop = async () => null } = {}) {
@@ -58,7 +58,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
     await until(async () => !(await state()).chatting, 'chat terminado');
     return (await state()).runs[0];
   };
-  const reach = (status) => until(async () => { const r = (await state()).runs[0]; return r?.status === status && r; }, status);
+  const reach = (status) => until(async () => { const r = (await state()).runs[0]; return r?.status === status && r; }, async () => { const r = (await state()).runs[0]; return `${status}. Está en ${r?.status}: ${r?.error ?? 'sin error'}`; });
   return { api, dir, id, state, plan, reach, calls, base, pct, root, app };
 }
 

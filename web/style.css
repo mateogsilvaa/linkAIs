@@ -199,3 +199,5 @@ dialog{border:0;border-radius:var(--r);color:var(--ink);padding:28px;width:min(4
 @media(prefers-reduced-transparency:reduce){.glass{background:var(--solidglass);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,::before,::after{animation:none!important;transition-duration:.01ms!important}}
 #terminal .shot{width:min(900px,100%);margin:0 auto}#terminal .shot img{aspect-ratio:auto}
+/* El móvil de detrás va girado y asoma unos puntos por el borde. */
+main{overflow-x:clip}

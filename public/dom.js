@@ -25,6 +25,8 @@ export function morph(from, to) {
   if (to.style?.length) for (const n of to.style) if (from.style.getPropertyValue(n) !== to.style.getPropertyValue(n)) from.style.setProperty(n, to.style.getPropertyValue(n));
   for (const k of EVENTS(from, to)) from[k] = to._on?.[k] ?? null;
   from._on = to._on;
+  // Lo que se ve en un interruptor o una barra no es su atributo: tras moverlos, hay que ponerlo aparte.
+  if (from.localName === 'input') { if (from.type === 'checkbox') from.checked = to.checked; else if (from.type === 'range' && from.value !== to.value) from.value = to.value; }
   if (!from.localName.includes('-')) morphKids(from, [...to.childNodes]);
 }
 export function morphKids(parent, next) {

@@ -17,8 +17,8 @@ const seesAll = (f) => {
   try { execFileSync('fltmc', { stdio: 'ignore' }); return true; } catch { return false; }
 };
 /** Un proyecto sin git, con un trabajo terminado que escribe en datos/a.json. */
-async function apart(t, body = 'IA\n') {
-  const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => { fs.mkdirSync(path.join(o.cwd, 'datos'), { recursive: true }); fs.writeFileSync(path.join(o.cwd, 'datos', 'a.json'), body); } });
+async function apart(t, body = 'IA\n', seen = []) {
+  const x = await setup(t, { tasks: [T({ needs_review: false })], onWrite: (o) => { const at = path.join(o.cwd, 'datos', 'a.json'); seen.push(fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : ''); fs.mkdirSync(path.join(o.cwd, 'datos'), { recursive: true }); fs.writeFileSync(path.join(o.cwd, 'datos', 'a.json'), body); } });
   const d = path.join(x.root, 'sin git'); fs.mkdirSync(path.join(d, 'datos'), { recursive: true }); fs.writeFileSync(path.join(d, 'x.txt'), 'x');
   const { id } = await x.api('POST', '/api/projects', { name: 'L', path: d });
   const last = () => x.api('GET', `/api/projects/${id}`);
@@ -48,7 +48,7 @@ test('un archivo que Windows no deja leer se explica, se arregla y se integra', 
 });
 
 test('si choca con tus cambios, una IA junta las dos versiones y luego se integra', async (t) => {
-  const p = await apart(t, 'IA\n');
+  const seen = [], p = await apart(t, 'IA\n', seen);
   const run = await p.finish();
   fs.writeFileSync(p.file, 'mía\n');
   await assert.rejects(p.x.api('POST', `/api/runs/${run}/merge`), /Hay que juntar las dos versiones/);
@@ -58,6 +58,7 @@ test('si choca con tus cambios, una IA junta las dos versiones y luego se integr
   const r = (await p.last()).runs[0], call = p.x.calls.at(-1);
   assert.match(r.tasks.at(-1).title, /Juntar tus cambios/);
   assert.match(call.prompt, /datos\/a\.json/);
+  assert.match(seen.at(-1), /mía/); assert.match(seen.at(-1), /IA/);
   assert.equal(r.trouble, null);
   await p.x.api('POST', `/api/runs/${run}/merge`);
   assert.equal(fs.readFileSync(p.file, 'utf8').trim(), 'IA');

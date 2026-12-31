@@ -65,7 +65,7 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         h('div', { class: 'btns' }, !AWAY && btn('Añadir conector', 'plus', act.connector), S.id && btn('Ver los que tengo', 'link', act.links, 'quiet'))]],
       ['term', 'open', 'En la terminal', 'Lo mismo, escribiendo «linkais»', optional, () => [
         steps('Abre una terminal en la carpeta de tu proyecto.', 'Escribe «linkais» y pide lo que quieras.', 'Elige con las flechas: empezar el plan, ver los cambios o integrarlos. Con / salen todas las órdenes.'),
-        h('p', { class: 'mute' }, 'Es el mismo motor: lo que hagas allí lo ves aquí y en el móvil. Lo tienes con el instalador; desde el código es «npm run cli».')]],
+        h('p', { class: 'mute' }, 'Es el mismo motor: lo que hagas allí lo ves aquí y en el móvil. Lo tienes con el instalador; desde el código, escribe antes «npm link» en la carpeta de LinkAIs.')]],
       ['phone', 'phone', 'Tu móvil', 'Sigue los trabajos desde cualquier sitio', AWAY ? ['ok', 'Conectado'] : phone ? ['ok', phone === 1 ? '1 móvil' : `${phone} móviles`] : optional, () => [
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
     ]], ['Que trabajen solas', [
@@ -91,7 +91,7 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         steps('Pulsa el clip de la caja de texto. En el ordenador también puedes soltar los archivos en la ventana o pegar una captura.', 'Escribe qué quieres que hagan con ellos y envía.'),
         h('p', { class: 'mute' }, 'Hasta 10 por mensaje y 100 MB cada uno. Se guardan en tu ordenador, fuera de la carpeta del proyecto. La IA local solo puede leer los de texto.')]],
       ['voice', 'mic', 'Hablar', 'En vez de escribir. Tu voz no sale de tu ordenador', S.voice?.state === 'ready' ? ['ok', 'Activado'] : optional, () => [
-        steps('Activa la voz una vez. Se descargan 199 MB.', 'Pulsa el micrófono de la caja de texto y habla.', 'Vuelve a pulsarlo y revisa el texto antes de enviarlo.'), pc(btn(S.voice?.state === 'ready' ? 'Probar la voz' : 'Activar la voz', 'mic', act.voice))]],
+        h('p', { class: 'mute' }, 'De momento, solo si tu ordenador tiene Windows.'), steps('Activa la voz una vez. Se descargan 199 MB.', 'Pulsa el micrófono de la caja de texto y habla.', 'Vuelve a pulsarlo y revisa el texto antes de enviarlo.'), pc(btn(S.voice?.state === 'ready' ? 'Probar la voz' : 'Activar la voz', 'mic', act.voice))]],
       ['merge', 'merge', 'Integrar los cambios', 'Pasan a tu carpeta solo cuando tú lo dices', null, () => [
         steps('Las IAs trabajan en una copia. Cuando acaban, pulsa «Ver cambios» para ver cada línea.', 'Si te gusta, mantén pulsado «Integrar». También puedes escribir «intégralo» en la conversación.', 'Si algo choca, no se pierde nada: el propio trabajo te dice qué pasa y te da el botón que lo arregla.'),
         S.id && !AWAY && h('div', { class: 'btns' }, btn('Revisar permisos de mis archivos', 'search', act.locked, 'quiet'))]],

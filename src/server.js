@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
+import { HOME, PORT, DEFAULT_PROJECT_SETTINGS, sweep } from './config.js';
 import { openDb } from './db.js';
 import { createQuota } from './quota.js';
 import { createHelper } from './helper.js';
@@ -68,11 +68,13 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
   const pet = createPet(db);
   const notifier = createNotifier({ db, desktop: desktop ?? desktopNotice({ root: ROOT, port: () => server.address()?.port }) });
+  /** Corta una pantalla que ya no escucha o ya no puede entrar. Lo que tuviera pendiente no le llega. */
+  const drop = (c) => { clients.delete(c); notifier.gone(c); c.destroy(); };
   const emit = (e) => {
     const line = `data: ${JSON.stringify(e)}\n\n`;
     for (const c of clients.keys()) {
       // Un móvil dormido no lee: antes que llenar la memoria, se corta. Al despertar se conecta y lo pide todo.
-      if (c.writableLength > 1e6) c.destroy(); else c.write(line);
+      if (c.writableLength > 1e6) drop(c); else c.write(line);
     }
     if (e.type === 'notice') notifier.notice(e).catch((x) => console.error(`Aviso: ${x.message}`));
   };
@@ -346,9 +348,10 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     const hosts = away ? [remote.host()] : [`localhost:${port}`, `127.0.0.1:${port}`];
     if (!req.headers.host || !hosts.includes(req.headers.host) || req.headers['tailscale-funnel-request']) return fail(403, 'Host no permitido');
     if (req.headers.origin && !hosts.some((h) => req.headers.origin === `${away ? 'https' : 'http'}://${h}`)) return fail(403, 'Origen no permitido');
-    if (req.headers['sec-fetch-site'] === 'cross-site' && req.url.startsWith('/api/')) return fail(403, 'Origen no permitido');
     const url = URL.parse(req.url, 'http://localhost');
     if (!url) return fail(400, 'La petición no se entiende.');
+    // Con la ruta ya leída: «//x/api/…» también acaba en la API.
+    if (req.headers['sec-fetch-site'] === 'cross-site' && url.pathname.startsWith('/api/')) return fail(403, 'Origen no permitido');
     const phone = away ? remote.device(req.headers.cookie) : null;
     if (away && url.pathname.startsWith('/api/')) {
       if (url.pathname === '/api/app') return reply(200, JSON.stringify({ app: 'LinkAIs', api: 2, tour: true, paired: !!phone }));
@@ -357,6 +360,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
           const b = await bodyOf(req);
           res.setHeader('set-cookie', `${COOKIE}=${remote.pair(b.code, b.name)}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Strict`);
           emit({ type: 'phone' });
+          notifier.linked(b.name);
           return reply(200, '{}');
         } catch (e) { return fail(400, e.message); }
       }
@@ -377,6 +381,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(`data: ${JSON.stringify({ type: 'version', v: version() })}\n\n`);
+      res.on('error', () => {}); // escribir en una conexión que acaba de caer no puede tirar el motor
       res.screen = url.searchParams.get('screen');
       clients.set(res, phone?.id ?? null);
       if (phone) emit({ type: 'phones' });
@@ -410,7 +415,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };
   // Tailscale y el navegador reutilizan conexiones: con los 5 s de serie, un mensaje podía salir por una que se acababa de cerrar.
-  const patient = (s) => Object.assign(s, { keepAliveTimeout: 120_000 });
+  // Y subir un vídeo desde el móvil puede llevar más de los 5 minutos de serie.
+  const patient = (s) => Object.assign(s, { keepAliveTimeout: 120_000, requestTimeout: 3_600_000 });
   // Ninguna petición, por rara que sea, puede tirar el motor.
   const guard = (handle) => (req, res) => handle(req, res).catch((e) => {
     console.error(e);
@@ -431,10 +437,14 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     };
   })();
   const remote = createRemote({ db, listen: far.open, close: far.close, exe: path.join(ROOT, 'LinkAIs.exe'), ...system,
-    onRevoke: (id) => { notifier.forget(id); for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
-  for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
+    onRevoke: (id) => { notifier.forget(id); for (const [c, d] of clients) if (d && (id === null || d === id)) drop(c); } });
+  // Hasta que el puerto no es suyo no toca nada: si LinkAIs ya está abierto, este motor se cierra sin parar el trabajo del otro.
+  server.once('listening', () => {
+    orch.recover();
+    for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
+  });
   /** Nadie está esperando nada: se puede reiniciar. */
-  const idle = (mine = 0) => !db.get("SELECT 1 FROM runs WHERE status='running'") && working <= mine && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting || orch.pushing(p.id));
+  const idle = (mine = 0) => !orch.merging() && !db.get("SELECT 1 FROM runs WHERE status='running'") && working <= mine && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting || orch.pushing(p.id));
   return { server, db, orch, quota, remote, emit, idle };
 }
 
@@ -445,9 +455,18 @@ if (direct && !process.argv.includes('--motor')) supervise(MAIN);
 else if (direct) {
   const { server, orch, remote, emit, idle } = createApp({ onQuit: () => bye() });
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
-  server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
-  remote.start().catch((e) => console.error(`Acceso desde el móvil: ${e.message}`));
-  const bye = () => { orch.shutdown(); setTimeout(() => process.exit(0), 1500); };
+  server.listen(PORT, '127.0.0.1', () => {
+    // Este puerto es nuestro: no hay otro motor con esta carpeta, y lo que quede de uno que se cerró de golpe sobra.
+    sweep(HOME);
+    console.log(`LinkAIs está en marcha en http://localhost:${PORT}`);
+    remote.start().catch((e) => console.error(`Acceso desde el móvil: ${e.message}`));
+  });
+  const bye = () => {
+    orch.shutdown();
+    // Una integración a medias dejaría tu proyecto entre dos versiones: se espera a que acabe.
+    const end = Date.now() + 20_000, out = () => (orch.merging() && Date.now() < end ? setTimeout(out, 200) : process.exit(0));
+    setTimeout(out, 1500);
+  };
   process.on('disconnect', bye);
   let trying = false;
   watch({ screen: version, engine: fingerprint(path.dirname(MAIN)), onScreen: (v) => emit({ type: 'version', v }),

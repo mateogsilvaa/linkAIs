@@ -28,7 +28,7 @@ irm https://mateogsilvaa.github.io/linkAIs/instalar.ps1 | iex            # Windo
 curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh       # macOS and Linux
 ```
 
-No administrator rights and no API keys. You need [git](https://git-scm.com), [Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex), signed in. The interface is in Spanish for now.
+No administrator rights and no API keys. You need [git](https://git-scm.com), [Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex), signed in (`claude auth login` and `codex login`). The interface is in Spanish for now.
 
 ## See it work
 
@@ -60,7 +60,7 @@ No administrator rights and no API keys. You need [git](https://git-scm.com), [C
 </tr>
 </table>
 
-**And also:** goals they pursue until done · your MCP connectors · several accounts · photos and files · dictation that stays on your computer · any folder, with or without git. [Everything it does](docs/guide.md#everything-it-does).
+**And also:** goals they pursue until done · your MCP connectors · several accounts · photos and files · dictation that stays on your computer (Windows only) · any folder, with or without git. [Everything it does](docs/guide.md#everything-it-does).
 
 ## In your terminal too
 
@@ -101,13 +101,13 @@ Letting AIs loose on your code deserves a straight answer.
 | | |
 |---|---|
 | **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. The installer is not signed, so Windows or your antivirus may warn you. |
-| **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. If you turn on dictation, it also downloads whisper.cpp from GitHub and its model from Hugging Face. |
+| **Dependencies** | The installed app uses the Claude Code and Codex you already have. From source, one: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. If you turn on dictation, it also downloads whisper.cpp from GitHub and its model from Hugging Face. |
 | **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
 | **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. Local AIs and dictation send nothing out. |
 | **Telemetry** | None in LinkAIs. There is no LinkAIs account or server. |
 | **Network** | It listens only on your own computer and rejects requests from other websites. Phone access is off until you turn it on. Even then it goes through your private Tailscale network, and only the phones you link get in. If you turn on phone notifications, they go through Apple or Google, encrypted so that only your phone can read them. |
 | **Your files** | The AIs edit a separate copy. Your folder changes when you merge. |
-| **What it leaves on your PC** | This folder and `.aiplatform` in your user folder. It starts with Windows only if you turn that on. |
+| **What it leaves on your PC** | The app's folder and `.aiplatform` in your user folder. The installer also adds the `linkais` command, a shortcut and, on Windows, an entry in Installed apps. It starts with Windows only if you turn that on. |
 
 <details>
 <summary><b>The real risk, and how to uninstall</b></summary>
@@ -115,7 +115,7 @@ Letting AIs loose on your code deserves a straight answer.
 
 **The real risk:** on Windows, Claude has no sandbox. It runs programs on your PC with Claude Code's automatic mode, which blocks what it considers dangerous but can get it wrong. In each project's settings you can limit it to a short list of commands; tests and scripts would still run. Use LinkAIs with projects you trust. If you enable an MCP connection, whatever it changes outside the project is not undone when you discard a job.
 
-**To uninstall,** turn off phone access and automatic start in LinkAIs, if you used them. Close it, and delete this folder and `.aiplatform`. That also deletes your history and any work you have not merged.
+**To uninstall,** turn off phone access and automatic start in LinkAIs, if you used them. Close it. On Windows, uninstall it from **Settings → Apps**. On macOS and Linux, run `curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh -s -- --quitar`. If you used the ZIP or the source, delete that folder. Then delete `.aiplatform` in your user folder, which also deletes your history and any work you have not merged.
 
 More in [SECURITY.md](SECURITY.md).
 

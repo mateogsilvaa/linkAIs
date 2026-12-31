@@ -74,6 +74,7 @@ test('con flechas y Enter: aprobar, ver los cambios e integrar sin escribir ning
   assert.equal(c.text().split('╭').length, 2, 'la caja no deja restos al redibujarse');
   c.type(KEY.ctrlC + KEY.ctrlC);
   await c.over;
+  assert.deepEqual([c.input.raw.at(0), c.input.raw.at(-1), c.cursor().on], [true, false, true], 'la terminal queda como estaba');
 });
 
 test('la caja: varios renglones, pegar, historial, órdenes y cambio de tamaño', async (t) => {
@@ -118,6 +119,13 @@ test('el texto se mide y se parte bien, y nada de una IA toca la terminal', () =
   assert.ok(!card(run).join('').includes('\x1b[2J'));
   assert.match(plain(changes('diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -1 +1,2 @@\n-a\n+b\n+c', 80)), /\+2 +−1 +x\.js/);
   assert.ok(COMMANDS.length > 15);
+  assert.deepEqual([width('✅'), width('⚡'), width('🇪🇸')], [2, 2, 2]);
+  assert.deepEqual(wrap('  si x:\n      haz\n\ta', 20).slice(0, 2), ['  si x:', '      haz']);
+  assert.deepEqual(wrap('    uno dos tres', 9), ['    uno', 'dos tres']);
+  assert.match(plain(changes('diff --git a/x.js b/x.js\n@@ -1 +1 @@\n+b', 80, true, [{ name: 'x.js', add: 9, del: 0 }, { name: 'y.js', add: 5, del: 1 }])), /y\.js[^]*2 archivos, \+14 −1[^]*falta 1 archivo/);
+  const long = new Editor(); long.insert('palabra '.repeat(2500)); const at = Date.now();
+  for (let i = 0; i < 20; i++) long.move(-1, 80);
+  assert.ok(Date.now() - at < 2000 && long.pos < 20_000 - 1500, 'subir por un texto largo no se atasca');
 });
 
 test('entrando por un enlace a la carpeta, abre ese proyecto', async (t) => {
@@ -127,4 +135,68 @@ test('entrando por un enlace a la carpeta, abre ese proyecto', async (t) => {
   const c = open(t, x, link);
   await c.see('Proyecto P');
   assert.equal(await c.end(), 0);
+});
+
+/** Lanza la terminal con todo lo escrito de golpe, como en un guion. */
+const piped = (x, input, args = [], cwd = x.dir) => new Promise((ok) => {
+  const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, AIP_PORT: String(x.app.server.address().port), NO_COLOR: '1' } });
+  let text = '';
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { text += d; });
+  const late = setTimeout(() => child.kill(), 30_000);
+  child.on('exit', (code) => { clearTimeout(late); ok({ code, text }); });
+  child.stdin.end(input);
+});
+
+test('en un guion, la respuesta puede llegar antes que la pregunta y solo un sí es un sí', async (t) => {
+  const x = await setup(t, { tasks: [T({ needs_review: false })] });
+  const run = await x.plan();
+  await x.api('POST', `/api/runs/${run.id}/approve`);
+  await x.reach('ready');
+  const no = await piped(x, '/descartar\n/cuota\n');
+  assert.equal(no.code, 0); assert.match(no.text, /90 % libre/);
+  assert.equal((await x.state()).runs[0].status, 'ready');
+  const sub = path.join(x.dir, 'src'); fs.mkdirSync(sub);
+  const yes = await piped(x, '/tareas\n/integrar\ns\n', [], sub);
+  assert.match(yes.text, /cx · esfuerzo low · x[^]*Integrado\./, 'también desde una carpeta de dentro');
+  assert.equal(yes.code, 0);
+});
+
+test('una opción mal escrita no se manda como petición', async (t) => {
+  const x = await setup(t);
+  const [bad, v] = await Promise.all([piped(x, '', ['--stop']), piped(x, '', ['--version'])]);
+  assert.equal(bad.code, 1); assert.match(v.text, /^\d+\.\d+\.\d+/);
+  assert.equal(x.calls.length, 0); assert.equal((await x.state()).messages.length, 0);
+});
+
+test('varios mensajes seguidos salen una vez, y uno enviado durante un corte llega', async (t) => {
+  const x = await setup(t, { tasks: [] });
+  const c = live(t, x);
+  await c.see('❯ Pide lo que quieras');
+  const { address, port } = x.app.server.address();
+  for (const m of ['primero', 'segundo', 'tercero']) c.type(m + KEY.enter);
+  await until(async () => { const s = await x.state(); return s.messages.filter((m) => m.author === 'user').length === 3 && !s.chatting; }, 'los tres');
+  await until(() => c.text().split('Vale').length > 3, 'contestados');
+  for (const m of ['primero', 'segundo', 'tercero']) assert.equal(c.text().split(m).length, 2, m);
+  // El motor se reinicia: un momento sin nadie en el puerto.
+  x.app.server.closeAllConnections(); await new Promise((r) => x.app.server.close(r));
+  c.type('durante el corte' + KEY.enter);
+  await new Promise((r) => setTimeout(r, 700));
+  await new Promise((r) => x.app.server.listen(port, address, r));
+  await until(async () => (await x.state()).messages.filter((m) => m.text === 'durante el corte').length === 1, 'enviado');
+});
+
+test('lo que se pide sin proyecto espera en la caja, y borrar no está ya elegido', async (t) => {
+  const x = await setup(t, { tasks: [T({ needs_review: false, title: 'Emojis ✅⚡⭐ '.repeat(9) })] }), other = path.join(x.root, 'suelta');
+  fs.mkdirSync(other);
+  const term = vt(80, 24), over = terminal({ argv: ['añade cupones'], port: x.app.server.address().port, input: term.input, output: term.output, cwd: other });
+  const see = (w) => until(() => term.screen().includes(w), () => `ver ${w} en:\n${term.text()}`);
+  await see('¿Con qué proyecto'); await new Promise((r) => setTimeout(r, 300));
+  term.type(KEY.enter); await see('❯ añade cupones');
+  assert.equal(x.calls.length, 0);
+  term.type(KEY.enter); await see('❯ Empezar'); term.type(KEY.enter); await see('❯ Ver los cambios');
+  assert.equal(term.text().split('╭').length, 2, 'los emojis no descolocan el dibujo');
+  term.type(KEY.up); await see('❯ Descartarlos'); term.type(KEY.enter); await see('❯ No');
+  term.type(KEY.enter); await see('❯ Descartarlos');
+  assert.equal((await x.state()).runs[0].status, 'ready');
+  term.type(KEY.ctrlC + KEY.ctrlC); await over;
 });

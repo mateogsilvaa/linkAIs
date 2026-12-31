@@ -232,7 +232,9 @@ function boardView(r) {
 }
 function runBody(r) {
   const post = async (a) => { await api('POST', `/api/runs/${r.id}/${a}`); await loadState(); };
-  const askDrop = 'Se borran la rama y los cambios de las IAs, y no se pueden recuperar. Tu proyecto no cambia.';
+  // Si continuó otro trabajo terminado, comparten rama: se van los dos.
+  const before = r.branch ? S.data.runs.filter((x) => x.id !== r.id && x.status === 'continued' && x.branch === r.branch).map((x) => `«${x.title}»`) : [];
+  const askDrop = `Se borran la rama y los cambios de las IAs, y no se pueden recuperar.${before.length ? ` También lo que quedó sin integrar de ${before.join(', ')}, porque este trabajo lo continuaba.` : ''} Tu proyecto no cambia.`;
   const drop = () => holdBtn('Descartar', 'trash', async () => { await post('discard'); }, askDrop, 'quiet danger');
   const b = (l, ic, f, cls) => btn(l, ic, f, { cls, key: `${l}${r.id}` });
   const base = r.status === 'proposed' && S.data.runs.find((x) => x.status === 'running') || S.data.runs.find((x) => x.status === 'paused');
@@ -297,12 +299,13 @@ function goalBar(g, r) {
   !on && h('button', { type: 'button', class: 'round small', key: 'x', 'aria-label': 'Quitar el objetivo', title: 'Quitar el objetivo', onclick: goalPost({ do: 'clear' }) }, icon('close'))].filter(Boolean);
 }
 const autoOn = () => !!S.data?.project.settings.auto;
-const setAuto = async (on) => { await api('POST', `/api/projects/${S.id}/auto`, { on }); await loadState(); };
+const setAuto = async (on, id = S.id) => { await api('POST', `/api/projects/${id}/auto`, { on }); await loadState(); };
 /** Aprobar solo: se explica al encenderlo; apagarlo es inmediato. */
 function autoDialog() {
   if (!S.id) return newDialog();
   if (autoOn()) return attempt(async () => { await setAuto(false); toast('Vuelves a aprobar tú cada plan.'); })();
-  dialog('', formOf(async () => { await setAuto(true); toast('Activado. Vale desde el próximo plan.'); },
+  const id = S.id; // un aviso puede cambiar de proyecto por detrás de la ventana
+  dialog('', formOf(async () => { await setAuto(true, id); toast('Activado. Vale desde el próximo plan.'); },
     h('h2', {}, 'Aprobar todo solo'), h('p', {}, `En «${S.data?.project.name ?? 'este proyecto'}», los planes empezarán sin preguntarte. Lo que pase la revisión se integrará en tu carpeta.`),
     h('ul', { class: 'plain' }, h('li', {}, 'Si la revisión ve problemas, no se integra y decides tú.'), h('li', {}, 'También podrán usar los conectores que tengas activados, y lo que cambien fuera no se deshace.'), h('li', {}, 'Lo que ya estaba esperando sigue esperándote.')),
     h('div', { class: 'btns' }, h('button', { class: 'btn' }, icon('check'), h('span', {}, 'Activar')), cancel())));
@@ -310,16 +313,16 @@ function autoDialog() {
 function goalDialog(text = '') {
   if (!S.id) return newDialog();
   if (clips.busy()) return toast('Espera a que terminen de subir los archivos.');
-  const n = clips.ready().length;
+  const id = S.id, files = clips.ready(), n = files.length, wasAuto = autoOn();
   if (S.data?.project.goal?.state === 'on') return toast('Ya hay un objetivo en marcha. Páralo antes de poner otro.', { bad: true });
   const lim = (id) => { const l = S.quota?.[id]?.limits; return l && `${NAMES[id]}, ${Math.min(l.short, l.week)} %`; }, caps = ['claude', 'codex'].map(lim).filter(Boolean).join(' y ');
   const area = h('textarea', { name: 'text', id: 'g-text', rows: 5, required: true, maxlength: 4000, value: text, placeholder: 'Por ejemplo: que la tienda acepte cupones, que funcione en el móvil y que pasen todas las pruebas.' });
   dialog('', formOf(async (f) => {
-    if (f.has('auto') !== autoOn()) await setAuto(f.has('auto'));
-    await api('POST', `/api/projects/${S.id}/goal`, { text: f.get('text'), files: clips.ready().map((x) => x.id) });
-    clips.clear();
-    if (text && $('msg').value.trim() === text) { $('msg').value = ''; draft(); }
-    go({ tab: 'chat' }); await loadState(true);
+    if (f.has('auto') !== wasAuto) await setAuto(f.has('auto'), id);
+    await api('POST', `/api/projects/${id}/goal`, { text: f.get('text'), files: files.map((x) => x.id) });
+    clips.clear(id);
+    emptied(id, text);
+    go({ id, tab: 'chat' }); await loadState(true);
   }, h('h2', {}, 'No parar hasta el objetivo'), h('p', {}, 'Planifican, trabajan, comprueban qué falta y vuelven a empezar, sin preguntarte. Paran al conseguirlo, al llegar a tu tope o si necesitan algo de ti.'),
     field('Objetivo', 'Di cómo se sabrá que está conseguido.', area), n > 0 && h('p', { class: 'mute' }, `Lleva ${n === 1 ? 'el archivo' : `los ${n} archivos`} que has adjuntado.`),
     sw('auto', autoOn(), 'Aprobar todo solo', 'Al conseguirlo, se integra en tu carpeta sin preguntarte. Si lo quitas, lo revisas tú antes.'),
@@ -365,11 +368,18 @@ function contextCard(m) {
       h('button', { type: 'button', class: 'btn quiet', key: 'edit', onclick: edit }, h('span', {}, 'Corregir')),
       h('button', { type: 'button', class: 'btn quiet', key: 'copy', onclick: attempt(async () => { await navigator.clipboard.writeText(m.text); toast('Copiado en Markdown.'); }) }, h('span', {}, 'Copiar'))));
 }
+/** Sin ninguna IA con sesión no se puede hacer nada: se dice aquí mismo y con el botón que lo arregla. */
+function noAI() {
+  const off = (id) => { const q = S.quota?.[id], all = q?.accounts?.length ? q.accounts : [q]; return !!q && all.every((x) => x.error && !x.windows?.length); };
+  if (S.offline || !off('claude') || !off('codex')) return null;
+  return h('article', { class: 'run', key: 'noai', role: 'status' }, h('header', {}, h('div', {}, h('h3', {}, 'No llego ni a Claude ni a Codex'), h('p', { class: 'mute' }, 'Lo normal es que falte iniciar sesión en este ordenador. Con una de las dos basta para empezar.'))),
+    h('footer', { class: 'btns' }, h('button', { type: 'button', class: 'btn', onclick: () => help.show() }, icon('link'), h('span', {}, 'Conectar'))));
+}
 function renderChat(bottom) {
   const box = $('log'), inner = $('login');
   const stick = bottom || Math.abs(box.scrollTop - (S.rest ?? -1e4)) < 120 || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   let items;
-  if (S.projects && !S.id) items = [empty('Añade tu primer proyecto', 'Elige una carpeta nueva o un repositorio que ya tengas. Tú cuentas lo que quieres; Claude y Codex se reparten el trabajo y te enseñan el plan antes de empezar.', h('button', { class: 'btn', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto')))];
+  if (S.projects && !S.id) items = [empty('Añade tu primer proyecto', 'Elige una carpeta nueva o un repositorio que ya tengas. Tú cuentas lo que quieres; Claude y Codex se reparten el trabajo y te enseñan el plan antes de empezar.', h('button', { class: 'btn', onclick: newDialog }, icon('plus'), h('span', {}, 'Añadir proyecto'))), noAI()].filter(Boolean);
   else if (!S.data) items = [h('div', { class: 'ghosts', key: 'gh', 'aria-label': 'Cargando' }, h('div', { class: 'r' }, sk('46%', '52px', '22px')), sk('22%', '14px'), sk('88%', '14px'), sk('71%', '14px'), sk('100%', '220px', '26px'))];
   else {
     const byId = Object.fromEntries(S.data.runs.map((r) => [r.id, r]));
@@ -392,6 +402,7 @@ function renderChat(bottom) {
       items = [empty('¿Qué quieres construir?', 'Cuéntalo con tus palabras. Si falta algo importante, te preguntarán antes de proponer un plan.',
         idea('Entender el proyecto', 'search', 'Explícame cómo está organizado este proyecto y en qué estado está.'), idea('Buscar fallos', 'bang', 'Busca los fallos más importantes del proyecto y propón un plan para arreglarlos.'), idea('Añadir algo nuevo', 'plus', 'Quiero añadir '), h('button', { class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Ver qué puedes hacer'))), phone.offer()].filter(Boolean);
     }
+    const missing = noAI(); if (missing && !S.data.chatting) items.push(missing);
     if (S.data.chatting && !S.offline) {
       const STAGES = STEPS[S.data.kind ?? 'all'], at = Math.max(0, STAGES.findIndex(([s]) => s === (S.data.stage === 'cerrar' ? 'opinar' : S.data.stage)));
       items.push(h('div', { class: 'thinking', key: 'think', 'data-flip': true },
@@ -408,7 +419,10 @@ function restAt(box, inner) {
   return m ? Math.min(end, m.offsetTop - parseFloat(getComputedStyle(inner).paddingTop)) : end;
 }
 function buildDock() {
-  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'job', class: 'glass', hidden: true }), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); send(); } },
+  $('dock').append(h('p', { id: 'away', role: 'status', hidden: true }, 'Tu ordenador no contesta. Lo que escribas se enviará cuando vuelva.'), h('div', { id: 'job', class: 'glass', hidden: true }), h('div', { id: 'plus', class: 'glass', role: 'menu', 'aria-label': 'Opciones del mensaje', hidden: true, onkeydown: (e) => {
+    const all = [...$('plus').querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); all[(to + all.length) % all.length]?.focus(); }
+  } }), h('form', { id: 'composer', class: 'glass', onsubmit: (e) => { e.preventDefault(); void send(e); } },
     h('button', { type: 'button', id: 'improve', class: 'round', 'aria-haspopup': 'menu', onclick: () => { if (talk.state() === 'on') return talk.cancel(); if (S.before) return improve(); S.menu = !S.menu; if (S.menu) loadLocal(); renderDock(); if (S.menu) $('plus').querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); } }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), icon('close')),
     clips.row, clips.picker, h('button', { type: 'button', id: 'clip', class: 'round', title: 'Adjuntar archivos', 'aria-label': 'Adjuntar archivos', onclick: () => clips.open() }, icon('clip')),
     h('label', { for: 'msg', class: 'sr' }, 'Mensaje'),
@@ -418,6 +432,12 @@ function buildDock() {
     h('button', { id: 'send', class: 'round solid' }, icon('send'))),
   h('p', { id: 'hold-help', class: 'sr' }, 'Mantén pulsado para confirmar.'));
   clips.listen($('msg'));
+}
+/** Ya se ha enviado: se vacía el borrador de ese proyecto, y la caja solo si aún tiene eso mismo. */
+function emptied(id, text) {
+  const d = store.get('drafts', {}), same = (x) => (x ?? '').trim() === text.trim();
+  if (same(d[id])) { d[id] = ''; store.set('drafts', d); }
+  if (S.id === id && same($('msg').value)) { $('msg').value = ''; S.before = null; draft(); }
 }
 function draft() { if (S.id) { const d = store.get('drafts', {}); d[S.id] = $('msg').value; store.set('drafts', d); } warm(); renderDock(); }
 /** Carga la IA local mientras escribes, para que «Mejorar» no tenga que esperar. */
@@ -443,8 +463,9 @@ function renderDock() {
   $('plus').hidden = !S.menu; $('improve').setAttribute('aria-expanded', String(S.menu));
   if (S.menu) morphKids($('plus'), plusMenu(fast, n));
   const s = $('send');
-  s.firstChild.setAttribute('name', busy ? 'stop' : 'send');
-  s.setAttribute('aria-label', busy ? 'Cancelar respuesta' : 'Enviar');
+  const stop = busy && !n && !clips.count();
+  s.firstChild.setAttribute('name', stop ? 'stop' : 'send');
+  s.setAttribute('aria-label', stop ? 'Cancelar respuesta' : 'Enviar'); s.title = busy && !stop ? 'Enviar cuando terminen' : '';
   s.classList.toggle('ready', busy || n > 0 || clips.count() > 0);
   const b = $('improve');
   b.disabled = S.improving; b.classList.toggle('spin', S.improving); b.classList.toggle('undo', !!S.before || hearing);
@@ -490,9 +511,11 @@ async function improve() {
   } catch (e) { toast(e.message, { bad: true }); } finally { clearTimeout(slow); S.improving = false; renderDock(); }
 }
 const shake = (el) => { el.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, { duration: reduced() ? 0 : 380 }); };
-async function send() {
-  if (S.data?.chatting && S.data.kind !== 'goal' && !S.offline) return attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
-  const el = $('msg');
+let posting = ''; // lo que se está enviando: pulsar dos veces no lo manda dos veces
+async function send(e) {
+  const el = $('msg'), busy = S.data?.chatting && S.data.kind !== 'goal' && !S.offline;
+  // Con algo escrito, se manda y espera su turno. El botón solo corta la respuesta con la caja vacía.
+  if (busy && !el.value.trim() && !clips.count()) return e && attempt(() => api('POST', `/api/projects/${S.id}/cancel`))();
   if (clips.busy()) { shake($('composer')); return toast('Espera a que terminen de subir los archivos.'); }
   if (clips.failed()) { shake($('composer')); return toast('Hay un archivo sin subir. Reinténtalo o quítalo.', { bad: true }); }
   const files = clips.ready();
@@ -500,19 +523,21 @@ async function send() {
   delete activity.chat;
   S.menu = false;
   // Preparar un contexto es una petición suelta; hablar con la IA local sigue hasta que cambies.
-  const to = S.to ?? undefined, sent = () => { el.value = ''; clips.clear(); S.before = null; if (S.to === 'context') S.to = null; draft(); };
-  if (AWAY) { const text = el.value.trim() || 'Mira lo que te adjunto.'; sent(); await phone.queue(S.id, text, to, files); return; }
+  const id = S.id, text = el.value, to = S.to ?? undefined, sent = () => { clips.clear(id); emptied(id, text); if (S.id === id && S.to === 'context') S.to = null; renderDock(); };
+  if (AWAY) { sent(); await phone.queue(id, text.trim() || 'Mira lo que te adjunto.', to, files); return; }
+  if (posting === `${id} ${text}`) return;
+  posting = `${id} ${text}`;
   try {
-    await api('POST', `/api/projects/${S.id}/messages`, { text: el.value, to, files: files.map((f) => f.id) });
+    await api('POST', `/api/projects/${id}/messages`, { id: crypto.randomUUID(), text: text.trim() || 'Mira lo que te adjunto.', to, files: files.map((f) => f.id) });
     const r = $('send').getBoundingClientRect(); particles(r.left + r.width / 2, r.top + r.height / 2, S.to ? [COLORS.local] : [COLORS.claude, COLORS.codex], 16);
-    sent();
+    sent(); posting = '';
     await loadState(true);
-  } catch (e) { shake($('composer')); toast(e.message, { bad: true }); }
+  } catch (x) { shake($('composer')); toast(x.message, { bad: true }); } finally { posting = ''; }
 }
 
 /* Trabajos: lista ordenable */
 const inner = (v) => $(`v-${v}`).querySelector('.inner');
-const skeleton = () => [h('div', { class: 'ghosts', key: 'gh' }, sk('38%', '34px'), sk('100%', '92px', '22px'), sk('100%', '92px', '22px'), sk('100%', '92px', '22px'))];
+const skeleton = () => (S.offline ? [h('p', { class: 'mute', key: 'gh', role: 'status' }, 'Tu ordenador no contesta. Esto se verá en cuanto vuelva.')] : [h('div', { class: 'ghosts', key: 'gh' }, sk('38%', '34px'), sk('100%', '92px', '22px'), sk('100%', '92px', '22px'), sk('100%', '92px', '22px'))]);
 function segmented(name, options, value, set) {
   return h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name, key: name, style: { '--on': options.findIndex(([v]) => v === value), '--n': options.length } }, h('span', { class: 'pill' }),
     options.map(([v, l]) => h('button', { type: 'button', role: 'radio', key: v, 'aria-checked': String(v === value), onclick: () => set(v) }, l)));
@@ -570,7 +595,7 @@ function verdict() {
   if (none.length) return `Tienes ${none.map((x) => NAMES[x]).join(' y ')} en 0 %: LinkAIs no ${none.length > 1 ? 'los' : 'lo'} usa.`;
   if (a == null && b == null) return 'No puedo leer la cuota de ninguna de las dos IAs.';
   const out = ['claude', 'codex'].filter((id, i) => ([a, b][i] ?? 0) <= 0), near = ['claude', 'codex'].filter((id, i) => [a, b][i] > 0 && [a, b][i] <= 15);
-  if (out.length === 2) return 'Las dos IAs están en tu tope. Los trabajos esperan a que se renueven.';
+  if (out.length === 2) return 'Las dos IAs están en tu tope. Los trabajos se quedan en pausa: los reanudas tú cuando se renueven.';
   if (out.length) return `${NAMES[out[0]]} no está disponible ahora: sus tareas pasan a ${NAMES[out[0] === 'claude' ? 'codex' : 'claude']}.`;
   if (near.length) return `Vas justo con ${near.map((x) => NAMES[x]).join(' y ')}: ${near.length > 1 ? 'les' : 'le'} queda poco hasta tu tope.`;
   return 'Vas con margen en las dos IAs.';
@@ -659,7 +684,10 @@ function renderSettings() {
   if (S.links) $('links-list')?.fill?.();
   const theme = document.documentElement.dataset.theme ?? 'auto';
   const p = S.data.project;
-  if (settingsFor !== p.id) { settingsFor = p.id; inner('settings').querySelector('#sform')?.remove(); }
+  // Si algo cambia desde otra pantalla se vuelve a pintar, salvo que estés a medias: entonces no se toca lo que has escrito.
+  const form = inner('settings').querySelector('#sform'), now = `${p.id}${JSON.stringify(p.settings)}`;
+  if (form && (form.pid !== p.id || (settingsFor !== now && !form.dirty && !form.saving))) form.remove();
+  if (!form?.dirty) settingsFor = now;
   morphKids(inner('settings'), [
     h('div', { class: 'title', key: 't' }, h('h1', {}, 'Ajustes')),
     inner('settings').querySelector('#sform') ? h('form', { key: 'sform' }) : settingsForm(p),
@@ -680,14 +708,17 @@ function renderSettings() {
 }
 /** Pega lo que te dé la web del servicio: LinkAIs lo entiende y lo guarda en Claude Code. */
 function newConnector() {
+  const id = S.id;
   dialog('', formOf(async (f) => {
     const { name } = await api('POST', '/api/connections', { name: f.get('name'), paste: f.get('paste') });
-    if (S.id) {
-      const s = S.data.project.settings;
-      if (f.has('use')) await api('PUT', `/api/projects/${S.id}/settings`, { ...s, connections: [...new Set([...s.connections, name])] });
-      settingsFor = null; S.links = await api('GET', `/api/projects/${S.id}/connections`); await loadState();
+    if (id) {
+      const s = (await api('GET', `/api/projects/${id}`)).project.settings;
+      if (f.has('use')) await api('PUT', `/api/projects/${id}/settings`, { ...s, connections: [...new Set([...s.connections, name])] });
+      const links = await api('GET', `/api/projects/${id}/connections`);
+      if (S.id === id) { S.links = links; settingsFor = null; $('links-list')?.refresh(f.has('use') ? name : null); }
+      await loadState();
     }
-    toast(`«${name}» está añadido${S.id && f.has('use') ? ' y activo en este proyecto' : '. Actívalo en los Ajustes de cada proyecto'}.`);
+    toast(`«${name}» está añadido${id && f.has('use') ? ' y activo en este proyecto' : '. Actívalo en los Ajustes de cada proyecto'}.`);
   }, h('h2', {}, 'Añadir conector'), h('p', {}, 'Pega lo que te dé la web del servicio, tal cual. Vale una dirección, un comando o un bloque que empiece por { }.'),
   field('Conector', null, h('textarea', { name: 'paste', id: 'c-paste', rows: 4, required: true, maxlength: 8000, spellcheck: 'false', autocomplete: 'off', placeholder: 'https://…  o  npx -y …' })),
   field('Nombre', 'Si lo dejas vacío, se pone solo.', h('input', { name: 'name', id: 'c-name', maxlength: 60, autocomplete: 'off' })),
@@ -724,7 +755,8 @@ function linkRows(used) {
     });
   };
   const box = h('li', { id: 'links-list' }, h('ul', { class: 'links' }, rows(used)), !S.links && h('p', { class: 'mute', role: 'status' }, 'Buscando tus conectores…'));
-  if (!S.links) box.fill = () => { const on = [...box.querySelectorAll('input:checked')].map((x) => x.value); box.fill = null; box.replaceChildren(h('ul', { class: 'links' }, rows(on))); };
+  box.refresh = (more) => { const on = [...box.querySelectorAll('input:checked')].map((x) => x.value); box.fill = null; box.replaceChildren(h('ul', { class: 'links' }, rows([...new Set([...on, more].filter(Boolean))]))); };
+  if (!S.links) box.fill = () => box.refresh();
   return box;
 }
 function settingsForm(p) {
@@ -737,16 +769,28 @@ function settingsForm(p) {
   const save = h('button', { class: 'btn' }, icon('check'), h('span', {}, 'Guardar cambios'));
   save.disabled = true;
   const msg = h('p', { class: 'bad', role: 'alert' });
-  const dirty = () => { save.disabled = false; save.lastChild.textContent = 'Guardar cambios'; save.classList.remove('saved'); };
-  return h('form', { id: 'sform', key: 'sform', 'data-static': true, class: 'panel', oninput: dirty, onsubmit: async (e) => {
+  const dirty = () => { form.dirty = true; save.disabled = false; save.lastChild.textContent = 'Guardar cambios'; save.classList.remove('saved'); };
+  const read = () => {
+    const f = new FormData(form);
+    return { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), parallel: f.get('parallel'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), auto: f.has('auto'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) };
+  };
+  const form = h('form', { id: 'sform', key: 'sform', 'data-static': true, class: 'panel', oninput: dirty, onsubmit: async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
-    save.disabled = true; msg.textContent = '';
+    save.disabled = true; msg.textContent = ''; form.dirty = false; form.saving = true;
     try {
-      await api('PUT', `/api/projects/${p.id}/settings`, { coordinator: f.get('coordinator'), coordinatorModel: f.get('model'), secondOpinion: f.has('second'), notes: f.get('notes'), maxTasks: f.get('maxTasks'), parallel: f.get('parallel'), allow: { claude: f.has('see-claude'), codex: f.has('see-codex') }, web: f.has('web'), fast: f.has('fast'), auto: f.has('auto'), connections: f.getAll('link'), open: f.has('open'), weeklyTokens: { claude: f.get('tc'), codex: f.get('tx') }, accounts: Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) });
-      if (many.length) { S.data.project.settings.accounts = { ...s.accounts, ...Object.fromEntries(many.map((id) => [id, f.get(`acc-${id}`)])) }; loadQuota(); }
+      // Solo se manda lo que has tocado aquí: lo demás puede haber cambiado en el móvil o en otra pantalla.
+      const mine = read(), now = (await api('GET', `/api/projects/${p.id}`)).project.settings;
+      const body = Object.fromEntries(Object.entries(mine).map(([k, v]) => [k, JSON.stringify(v) === JSON.stringify(first[k]) ? now[k] : v]));
+      await api('PUT', `/api/projects/${p.id}/settings`, body);
+      const outside = Object.keys(mine).some((k) => body[k] === now[k] && JSON.stringify(now[k]) !== JSON.stringify(s[k]));
+      first = mine;
+      if (S.id === p.id) await loadState();
+      if (many.length) loadQuota();
+      if (form.dirty) return;
+      // Algo que no tocaste había cambiado fuera: se vuelve a pintar con lo que vale ahora.
+      if (outside) { form.saving = false; settingsFor = null; render(); return toast('Guardado.'); }
       save.lastChild.textContent = 'Guardado'; save.classList.add('saved');
-    } catch (x) { msg.textContent = x.message; dirty(); shake(e.target); }
+    } catch (x) { msg.textContent = x.message; dirty(); shake(form); } finally { form.saving = false; }
   } }, h('h2', {}, p.name), h('p', { class: 'mute' }, p.path),
   h('div', { class: 'two' }, field('Quién coordina', 'Lee el proyecto y propone el reparto.', h('select', { name: 'coordinator', id: 's-lead', onchange: (e) => fill(e.target.value) }, ['claude', 'codex'].map((id) => h('option', { value: id, selected: id === s.coordinator }, NAMES[id])))), field('Con qué modelo', 'Los más capaces gastan más.', sel)),
   many.length > 0 && h('div', { class: 'two' }, many.map((id) => field(`Cuenta de ${NAMES[id]}`, 'La que usa este proyecto.', h('select', { name: `acc-${id}`, id: `s-acc-${id}` }, [...(S.quota[id].accounts ?? []), ...((S.quota[id].accounts ?? []).some((a) => a.id === (s.accounts?.[id] ?? 'main')) ? [] : [{ id: s.accounts[id], name: 'Ya no existe: elige otra' }])].map((a) => h('option', { value: a.id, selected: a.id === (s.accounts?.[id] ?? 'main') }, a.name)))))),
@@ -763,6 +807,9 @@ function settingsForm(p) {
   !AWAY && h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn quiet', onclick: newConnector }, icon('plus'), h('span', {}, 'Añadir conector'))),
   h('h2', {}, 'Privacidad'), h('p', { class: 'mute' }, 'Quién puede recibir los archivos y mensajes de este proyecto. Si es de tu empresa, deja solo la IA que tenga autorizada.'),
   h('div', { class: 'two' }, sw('see-claude', s.allow.claude, 'Claude', 'Anthropic, con tu suscripción.'), sw('see-codex', s.allow.codex, 'Codex', 'OpenAI, con tu suscripción.')), msg, h('div', { class: 'btns' }, save));
+  form.pid = p.id;
+  let first = read();
+  return form;
 }
 
 /* Ventanas */
@@ -770,6 +817,8 @@ function dialog(cls, ...kids) {
   const d = $('dlg');
   d.getAnimations().forEach((a) => a.cancel());
   d.className = `glass ${cls}`; d.replaceChildren(...kids);
+  const title = d.querySelector('h2'); if (title) { title.id ||= 'dlg-t'; d.setAttribute('aria-labelledby', title.id); } else d.removeAttribute('aria-labelledby');
+  for (const x of d.querySelectorAll('textarea,input')) x.was = x.value;
   if (!d.open) d.showModal();
   d.animate([{ opacity: 0, transform: 'translateY(26px) scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: reduced() ? 0 : 420, easing: SOFT });
   return d;
@@ -781,7 +830,9 @@ function closeDialog() {
   a.onfinish = () => d.close();
 }
 $('dlg').addEventListener('cancel', (e) => { e.preventDefault(); closeDialog(); });
-$('dlg').addEventListener('pointerdown', (e) => { if (e.target === $('dlg')) { const r = $('dlg').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
+// Un toque fuera la cierra, salvo que hayas escrito algo en ella.
+const typed = () => [...$('dlg').querySelectorAll('textarea,input:not([type=checkbox],[type=range])')].some((x) => x.value !== (x.was ?? '') && x.value.trim());
+$('dlg').addEventListener('pointerdown', (e) => { if (e.target === $('dlg') && !typed()) { const r = $('dlg').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
 const formOf = (fn, ...kids) => {
   const msg = h('p', { class: 'bad', role: 'alert' });
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const b = f.querySelector('.btn:not([type=button])'); b.disabled = true; b.setAttribute('aria-busy', 'true'); const ic = b.querySelector('i-con'), was = ic?.getAttribute('name'); ic?.setAttribute('name', 'refresh'); msg.textContent = ''; try { await fn(new FormData(f)); if (f.isConnected) closeDialog(); } catch (x) { msg.textContent = x.message; shake(f); } finally { b.disabled = false; b.removeAttribute('aria-busy'); ic?.setAttribute('name', was); } } }, ...kids.slice(0, -1), msg, kids.at(-1));
@@ -918,8 +969,9 @@ function go({ id = S.id, tab = S.tab }) {
   if (tab === 'usage' || tab === 'settings' || (newId && S.quota)) loadQuota();
   if (tab === 'jobs') loadRecord();
   if (id && !S.links) api('GET', `/api/projects/${id}/connections`).then((l) => { if (id === S.id) { S.links = l; render(); } }, () => { if (id === S.id) { S.links = []; render(); } });
-  if (tab === 'settings' && !S.models) attempt(async () => { S.models = await api('GET', '/api/models'); render(); })();
+  if (tab === 'settings') loadModels();
 }
+const loadModels = () => { if (!S.models && !S.offline) attempt(async () => { S.models = await api('GET', '/api/models'); render(); })(); };
 async function loadProjects() {
   const old = new Map((S.projects ?? []).map((p) => [p.id, p.status]));
   S.projects = await api('GET', '/api/projects', undefined, AWAY ? 10_000 : undefined);
@@ -1116,7 +1168,7 @@ async function start() {
     if (id) go({ id, tab: TABS.some(([t]) => t === wantTab) ? wantTab : 'chat' }); else render();
   }
   // La cuota arranca los CLIs y tarda: primero se pinta el proyecto.
-  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); talk.loadVoice(); notices.load(); }, 300);
+  if (!S.offline) setTimeout(() => { if (S.tab === 'settings') loadModels(); if (S.tab === 'usage') loadUse(); loadLocal(); loadQuota(); loadRecord(); talk.loadVoice(); notices.load(); }, 300);
 }
 attempt(async () => {
   if (AWAY && !(await phone.ready())) return;

@@ -1,10 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runJsonl, ask } from '../proc.js';
-import { CLAUDE_MODELS } from '../config.js';
+import { CLAUDE_MODELS, tempFile } from '../config.js';
 import { claudeConfig } from '../connections.js';
 
 // El de este proyecto o, en la versión descargada, el Claude Code que ya tengas instalado.
@@ -52,7 +51,7 @@ export const claude = {
     if (effort) args.push('--effort', effort);
     if (schema) args.push('--json-schema', JSON.stringify(schema));
     // Puede llevar claves: va en un archivo temporal, no en la línea de comandos.
-    const mcpFile = connections.length ? path.join(os.tmpdir(), `aip-${randomUUID()}.json`) : null;
+    const mcpFile = connections.length ? tempFile('json') : null;
     if (mcpFile) { fs.writeFileSync(mcpFile, JSON.stringify(claudeConfig(connections)), { mode: 0o600 }); args.push('--mcp-config', mcpFile); }
     let result;
     const helpers = new Set();

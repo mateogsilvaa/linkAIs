@@ -33,7 +33,7 @@ async function openUnix(login) {
 /** Abre una ventana con el inicio de sesión oficial y espera a que se cierre. */
 const openLogin = (title, { cmd, args, env }) => process.platform !== 'win32' ? openUnix({ cmd, args, env }) : new Promise((ok) => {
   const q = (s) => `"${s}"`;
-  const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start ${q(title)} /wait ${q(cmd)} ${args.join(' ')}"`],
+  const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start ${q(title)} /wait ${q(cmd)} ${args.map((a) => (/\s/.test(a) ? q(a) : a)).join(' ')}"`],
     { env: { ...agentEnv(), ...env }, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' });
   child.on('error', () => ok()); child.on('close', () => ok());
 });

@@ -140,7 +140,12 @@ export function codexConfig(defs) {
       set(d, 'command', JSON.stringify(d.command));
       set(d, 'args', list(d.args));
       if (d.cwd) set(d, 'cwd', JSON.stringify(d.cwd));
-      Object.assign(env, d.env);
+      // Codex solo tiene un entorno: con el mismo nombre, un conector recibiría la clave del otro.
+      for (const [k, v] of Object.entries(d.env)) {
+        if (/^(OPENAI_|CODEX_API_KEY)/i.test(k)) throw new Error(`El conector ${d.name} usa la variable ${k}, que cambiaría la cuenta de Codex. Dale esa tarea a Claude.`);
+        if (Object.hasOwn(env, k) && env[k] !== v) throw new Error(`Dos conectores usan la misma variable, ${k}, con valores distintos. No pueden ir juntos en una tarea de Codex: sepáralos o dásela a Claude.`);
+        env[k] = v;
+      }
       if (Object.keys(d.env).length) set(d, 'env_vars', list(Object.keys(d.env)));
     }
     if (d.timeout) set(d, 'tool_timeout_sec', d.timeout);

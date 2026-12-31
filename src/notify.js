@@ -117,6 +117,8 @@ export function createNotifier({ db, desktop, send = fetch, now = Date.now }) {
       const sub = subs().find((s) => s.device === device);
       return sub ? push(sub, note) : 'Este móvil no tiene los avisos activados.';
     },
+    /** Un móvil nuevo puede hacer casi todo: si no has sido tú, conviene que se vea. */
+    linked: (name) => prefs().desktop && Promise.resolve(desktop({ projectId: null, title: 'Móvil vinculado', body: `${cut(name, 40) || 'Un móvil'} ya puede entrar en LinkAIs. Si no has sido tú, desvincúlalo en Ajustes, Móvil.` })).then((why) => { if (why) console.error(`Aviso: ${why}`); }),
     async notice({ projectId, project, title, body }) {
       if (watching(projectId)) return;
       const note = { projectId, title: cut(`${title} · ${project}`, 100), body: cut(body, 240) };

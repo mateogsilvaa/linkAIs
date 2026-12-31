@@ -20,13 +20,31 @@ addEventListener('notificationclick', (e) => {
     if (id) c.postMessage({ go: id });
   }));
 });
+const offline = new Set(), old = new Map(); // páginas abiertas con la copia guardada, y si las nuevas son de la misma versión que ella
 addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   const key = e.request.mode === 'navigate' ? '/' : url.pathname;
   // Primero el ordenador, por si hay versión nueva. Apagado no contesta: a los 2,5 s vale la copia.
-  const fresh = fetch(e.request).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const copy = r.clone(); await (await caches.open(CACHE)).put(key, copy); return r; });
+  // Lo que decide la página vale para todos sus archivos: mezclar los de dos versiones la dejaría en blanco.
+  const page = e.request.mode === 'navigate', get = () => fetch(e.request).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r; });
+  // La copia se cambia entera o no se cambia: así sin conexión tampoco sale media de cada.
+  const same = async (r) => { const [a, b] = await Promise.all([r.text(), saved().then((x) => x?.text())]); if (a !== b) await caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).catch(() => {}); return a === b; };
   const saved = () => caches.match(key);
-  e.waitUntil(fresh.catch(() => {}));
-  e.respondWith(Promise.race([fresh, new Promise((_, no) => setTimeout(no, 2500))]).catch(async () => (await saved()) ?? fresh));
+  if (page) {
+    const fresh = get(), late = new Promise((_, no) => setTimeout(no, 2500));
+    fresh.catch(() => {});
+    return e.respondWith(Promise.race([fresh, late]).then((r) => { const is = same(r.clone()); old.set(e.resultingClientId, is); e.waitUntil(is); return r; }, async () => {
+      const copy = await saved();
+      if (!copy) return fresh;
+      if (e.resultingClientId) offline.add(e.resultingClientId);
+      return copy;
+    }));
+  }
+  e.respondWith((async () => {
+    const copy = await saved();
+    if (copy && offline.has(e.clientId)) return copy;
+    // Si el ordenador se va a media carga, la copia solo vale si es de la versión de esta página.
+    try { return await get(); } catch (x) { if (copy && await (old.get(e.clientId) ?? true)) return copy; throw x; }
+  })());
 });

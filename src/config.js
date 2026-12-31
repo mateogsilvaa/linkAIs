@@ -1,9 +1,21 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 // Datos y copias de trabajo fuera de los repositorios del usuario.
 export const HOME = process.env.AIP_HOME || path.join(os.homedir(), '.aiplatform');
 export const PORT = Number(process.env.AIP_PORT || 4317);
+
+/** Archivos de un momento, que pueden llevar claves. Aquí, y no en la carpeta temporal, para poder barrerlos. */
+export const tempFile = (ext) => { const d = path.join(HOME, 'tmp'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return path.join(d, `${randomUUID()}.${ext}`); };
+/** Al arrancar: si el motor se cerró de golpe, pudieron quedar claves o una grabación a medias. */
+export function sweep(home) {
+  try {
+    fs.rmSync(path.join(home, 'tmp'), { recursive: true, force: true });
+    for (const n of fs.readdirSync(home)) if (/^voz-[0-9a-f-]{36}(\.wav)?$/.test(n)) fs.rmSync(path.join(home, n), { recursive: true, force: true });
+  } catch (e) { console.error(`Archivos temporales: ${e.message}`); }
+}
 
 export const DEFAULT_LIMITS = {
   // Porcentaje del plan a partir del cual la plataforma deja de usar cada IA.
