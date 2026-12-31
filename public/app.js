@@ -2,6 +2,7 @@ import { h, morph, morphKids, md } from './dom.js';
 import { num, SUN, MOON } from './icons.js';
 import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers, particles, lens, themeWipe, SOFT, reduced } from './motion.js';
 import { setupPet } from './pet.js';
+import { createNotices, SCREEN } from './notices.js';
 import { createPhone, AWAY } from './phone.js';
 import { createTalk } from './talk.js';
 import { createClips, sentFiles } from './clips.js';
@@ -654,7 +655,8 @@ let settingsFor = null;
 const field = (label, hint, input) => h('label', { class: 'field' }, h('span', {}, label), hint && h('small', {}, hint), input);
 const sw = (name, checked, label, hint, onchange) => h('label', { class: 'switch' }, h('span', {}, label, hint && h('small', {}, hint)), h('input', { type: 'checkbox', role: 'switch', name, id: `sw-${name}`, checked, onchange }));
 function renderSettings() {
-  if (!S.data || !S.models || !S.links || !S.quota) return morphKids(inner('settings'), skeleton());
+  if (!S.data || !S.models || !S.quota) return morphKids(inner('settings'), skeleton());
+  if (S.links) $('links-list')?.fill?.();
   const theme = document.documentElement.dataset.theme ?? 'auto';
   const p = S.data.project;
   if (settingsFor !== p.id) { settingsFor = p.id; inner('settings').querySelector('#sform')?.remove(); }
@@ -667,12 +669,8 @@ function renderSettings() {
       h('form', { class: 'addmem', key: 'add', onsubmit: attempt(async (e) => { e.preventDefault(); const el = $('mem-in'); await api('POST', `/api/projects/${p.id}/memory`, { text: el.value }); el.value = ''; await loadState(); }) }, h('input', { id: 'mem-in', maxlength: 300, required: true, 'aria-label': 'Nueva decisión', placeholder: 'Por ejemplo: usamos SQLite', autocomplete: 'off' }), h('button', { class: 'btn quiet' }, icon('plus'), h('span', {}, 'Apuntar')))),
     h('section', { class: 'panel', key: 'app' }, h('h2', {}, 'La plataforma'),
       h('div', { class: 'field' }, h('span', {}, 'Tema'), segmented('Tema', [['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Sistema']], theme, (v) => setTheme(v, last.x || undefined, last.y || undefined))),
-      !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial')), h('button', { type: 'button', class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Qué puedes hacer'))),
-      !AWAY && sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en este ordenador', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
-        const el = e.target;
-        if (el.checked && await Notification.requestPermission() !== 'granted') { el.checked = false; toast('El navegador no permite los avisos de esta página.', { bad: true }); }
-        store.set('notify', el.checked);
-      })),
+      !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial')), h('button', { type: 'button', class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Qué puedes hacer')))),
+    notices.panel(),
     h('section', { class: 'panel', key: 'talk' }, h('h2', {}, 'IA local y voz'), h('p', { class: 'mute' }, 'Las dos funcionan en tu ordenador, gratis y sin enviar nada fuera.'),
       h('div', { class: 'btns', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: talk.openLocal }, icon('local'), h('span', {}, 'LM Studio y Ollama')), h('button', { type: 'button', class: 'btn quiet', onclick: talk.openVoice }, icon('mic'), h('span', {}, 'Hablar por voz')))),
     h('section', { class: 'panel', key: 'phone' }, h('h2', {}, 'Móvil'), h('p', { class: 'mute' }, AWAY ? 'Instala LinkAIs para tenerla a mano y escribir aunque el ordenador esté apagado.' : 'Sigue tus proyectos desde el móvil. Tu ordenador hace de servidor y tú decides qué móviles entran.'),
@@ -715,6 +713,20 @@ function accountsPanel() {
       })),
       !AWAY && h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => newAccount(id) }, icon('plus'), h('span', {}, `Añadir cuenta de ${NAMES[id]}`))))));
 }
+/** Los conectores. Codex tarda en decir los suyos: mientras, salen los que ya usa el proyecto y se puede guardar. */
+function linkRows(used) {
+  const rows = (on) => {
+    const known = S.links ?? [];
+    return [...known, ...on.filter((c) => !known.some((l) => l.name === c)).map((name) => ({ name, gone: true }))].map((l) => {
+      const el = sw(`link-${l.name}`, on.includes(l.name), l.name, l.gone ? (S.links ? 'Ya no la encuentro en Claude ni en Codex.' : 'Activado en este proyecto') : `En ${l.from.map((x) => NAMES[x] ?? 'el proyecto').join(' y ')}${l.kind === 'http' ? ` · ${l.where}` : ' · en este ordenador'}`);
+      Object.assign(el.querySelector('input'), { name: 'link', value: l.name });
+      return h('li', {}, el);
+    });
+  };
+  const box = h('li', { id: 'links-list' }, h('ul', { class: 'links' }, rows(used)), !S.links && h('p', { class: 'mute', role: 'status' }, 'Buscando tus conectores…'));
+  if (!S.links) box.fill = () => { const on = [...box.querySelectorAll('input:checked')].map((x) => x.value); box.fill = null; box.replaceChildren(h('ul', { class: 'links' }, rows(on))); };
+  return box;
+}
 function settingsForm(p) {
   const s = p.settings;
   const many = ['claude', 'codex'].filter((id) => S.quota[id].accounts?.length > 1 || s.accounts?.[id] !== 'main');
@@ -747,8 +759,7 @@ function settingsForm(p) {
   sw('fast', s.fast !== false, 'Modo rápido de Codex', 'Si lo tienes puesto en tu Codex, LinkAIs también lo usa: falla menos por saturación, pero gasta más cuota.'),
   sw('open', s.open !== false, 'Claude puede ejecutar programas', 'Como en Claude Code: decide él qué es seguro y no te pregunta. Si lo quitas, solo usa una lista corta de comandos y puede quedarse a medias. Codex trabaja siempre en su zona aislada.'),
   h('h2', { id: 'links-title' }, 'Conexiones'), h('p', { class: 'mute' }, 'Los servidores MCP que ya tienes en Claude y Codex. Al activar uno, las dos IAs pueden usarlo, también para cambiar datos fuera del proyecto. El plan te dirá qué tarea lo usa antes de que lo apruebes.'),
-  h('ul', { class: 'links' }, h('li', {}, sw('web', s.web, 'Buscar en internet', 'Para documentación y datos recientes. Las dos IAs, también al planificar.')),
-    [...S.links, ...s.connections.filter((c) => !S.links.some((l) => l.name === c)).map((name) => ({ name, gone: true }))].map((l) => { const el = sw(`link-${l.name}`, s.connections.includes(l.name), l.name, l.gone ? 'Ya no la encuentro en Claude ni en Codex.' : `En ${l.from.map((x) => NAMES[x] ?? 'el proyecto').join(' y ')}${l.kind === 'http' ? ` · ${l.where}` : ' · en este ordenador'}`); const i = el.querySelector('input'); i.name = 'link'; i.value = l.name; return h('li', {}, el); })),
+  h('ul', { class: 'links' }, h('li', {}, sw('web', s.web, 'Buscar en internet', 'Para documentación y datos recientes. Las dos IAs, también al planificar.')), linkRows(s.connections)),
   !AWAY && h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn quiet', onclick: newConnector }, icon('plus'), h('span', {}, 'Añadir conector'))),
   h('h2', {}, 'Privacidad'), h('p', { class: 'mute' }, 'Quién puede recibir los archivos y mensajes de este proyecto. Si es de tu empresa, deja solo la IA que tenga autorizada.'),
   h('div', { class: 'two' }, sw('see-claude', s.allow.claude, 'Claude', 'Anthropic, con tu suscripción.'), sw('see-codex', s.allow.codex, 'Codex', 'OpenAI, con tu suscripción.')), msg, h('div', { class: 'btns' }, save));
@@ -892,6 +903,7 @@ function go({ id = S.id, tab = S.tab }) {
   if (!newId && tab === from) return render();
   if (newId) { S.id = id; S.data = null; S.links = null; if (S.scope === 'one') S.use = null; S.before = null; S.to = null; S.menu = false; delete activity.chat; $('msg').value = store.get('drafts', {})[id] ?? ''; }
   S.tab = tab;
+  notices.here();
   history.replaceState(null, '', id ? `#${id}/${tab}` : '#');
   render(true);
   const next = $(`v-${tab}`), idx = (t) => TABS.findIndex(([x]) => x === t);
@@ -912,12 +924,7 @@ async function loadProjects() {
   const old = new Map((S.projects ?? []).map((p) => [p.id, p.status]));
   S.projects = await api('GET', '/api/projects', undefined, AWAY ? 10_000 : undefined);
   if (AWAY) store.set('last:projects', S.projects);
-  const news = S.projects.filter((p) => old.has(p.id) && old.get(p.id) !== p.status && ['ready', 'paused', 'proposed'].includes(p.status));
-  if (news.length && !document.hasFocus()) window.ipc?.postMessage('ping');
-  if (document.hidden && store.get('notify') && window.Notification?.permission === 'granted') for (const p of news) {
-    const n = new Notification(p.name, { body: RUN[p.status], icon: 'icon.svg', tag: `p${p.id}` });
-    n.onclick = () => { focus(); go({ id: p.id, tab: 'chat' }); };
-  }
+  if (S.projects.some((p) => p.status === 'running' && old.has(p.id) && old.get(p.id) !== 'running')) notices.suggest();
   render();
 }
 let seq = 0;
@@ -952,15 +959,18 @@ function keep(id, d) {
 const clips = createClips({ S, api, toast, store, render: () => renderDock() });
 const talk = createTalk({ S, api, toast, dialog, closeDialog, insert: insertText, render: () => render(), loadLocal: () => loadLocal() });
 const phone = createPhone({ S, api, toast, store, clips, dialog, closeDialog, render, reload: () => loadState(true) });
+const notices = createNotices({ S, AWAY, api, toast, store, dialog, closeDialog, go: (x) => go(x), render: () => render(), install: () => phone.install() });
 function showTour() {
   tour({ dialog, closeDialog, last: 'Cómo se hace', onEnd: () => setTimeout(() => help.show(), reduced() ? 0 : 200) });
 }
+/** Va a un apartado de Ajustes, que puede tardar en pintarse. */
+function reach(id) { go({ tab: 'settings' }); let n = 0; const t = setInterval(() => { const el = $(id); if (el || ++n > 40) { clearInterval(t); el?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } }, 100); }
 const help = createHelp({ S, AWAY, NAMES, dialog, closeDialog, act: {
   project: () => setTimeout(newDialog, 170), account: (id) => setTimeout(newAccount, 170, id), connector: () => setTimeout(newConnector, 170),
   local: () => setTimeout(talk.openLocal, 170), voice: () => setTimeout(talk.openVoice, 170), phone: () => setTimeout(phone.open, 170), phones: phone.count, tour: showTour,
   auto: () => setTimeout(autoDialog, 170), goal: () => setTimeout(goalDialog, 170), usage: () => go({ tab: 'usage' }), locked: attempt(checkFiles),
   login: attempt(async (id) => { await api('POST', '/api/accounts/login', { provider: id, id: 'main' }); toast('Inicia sesión en la ventana que se ha abierto.'); await loadQuota(); }),
-  links: () => { go({ tab: 'settings' }); let n = 0; const t = setInterval(() => { const el = $('links-title'); if (el || ++n > 40) { clearInterval(t); el?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } }, 100); },
+  links: () => reach('links-title'), notices: () => reach('notices-title'), noticesOn: () => notices.on(),
   write: (text) => { if (!S.id) return setTimeout(newDialog, 170); go({ tab: 'chat' }); const el = $('msg'); if (!el.value.trim()) { el.value = text; draft(); } setTimeout(() => el.focus(), 180); },
 } });
 
@@ -1026,6 +1036,8 @@ function onEvent(ev) {
   if (e.type === 'ping') return;
   if (e.type === 'version') return update(e.v);
   if (e.type === 'restart') { renewing = Date.now(); return; }
+  if (e.type === 'notice') return notices.arrived(e);
+  if (e.type === 'go') return go({ id: e.projectId, tab: 'chat' });
   if (e.type === 'accounts') { settingsFor = null; return loadQuota(); }
   if (e.type === 'voice') { const { type, ...v } = e; return talk.voice(v); }
   if (e.type === 'phones') { if (!AWAY) phone.load(); return; }
@@ -1074,11 +1086,12 @@ function lose() {
 /** Mantiene la conexión. El móvil la recupera solo: al volver a la app, al volver la red o cada pocos segundos. */
 function connect() {
   clearTimeout(retry); es?.close();
-  es = new EventSource('/api/events');
+  es = new EventSource(`/api/events?screen=${SCREEN}`);
   es.onmessage = onEvent;
   es.onerror = () => { lose(); if (AWAY) { es.close(); retry = setTimeout(() => { if (!document.hidden) connect(); }, 4000); } };
   es.onopen = async () => {
     heard = Date.now();
+    notices.here(true);
     const back = S.offline; S.offline = false;
     if (AWAY) phone.flush();
     if (back) { if (!AWAY && Date.now() - renewing > 15_000) toast('Conexión recuperada.'); await start().catch(() => {}); render(); }
@@ -1103,7 +1116,7 @@ async function start() {
     if (id) go({ id, tab: TABS.some(([t]) => t === wantTab) ? wantTab : 'chat' }); else render();
   }
   // La cuota arranca los CLIs y tarda: primero se pinta el proyecto.
-  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); talk.loadVoice(); }, 300);
+  if (!S.offline) setTimeout(() => { loadLocal(); loadQuota(); loadRecord(); talk.loadVoice(); notices.load(); }, 300);
 }
 attempt(async () => {
   if (AWAY && !(await phone.ready())) return;

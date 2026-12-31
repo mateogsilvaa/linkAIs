@@ -5,17 +5,21 @@ import { agentEnv } from './config.js';
 
 const missing = (cmd, e) => (e.code === 'ENOENT' && cmd === 'codex' ? new Error('No encuentro Codex. Instálalo, inicia sesión y vuelve a abrir LinkAIs.') : e);
 
+/** En Mac y Linux, cada programa va en su propio grupo: así se puede parar con todo lo que haya abierto. */
+export const GROUP = { detached: process.platform !== 'win32' };
 export function killTree(child) {
-  if (child.exitCode !== null || !child.pid) return;
-  if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-  else child.kill('SIGTERM');
+  if (!child.pid) return;
+  if (process.platform === 'win32') { if (child.exitCode === null) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); return; }
+  // Aunque el primero ya haya acabado, puede quedar alguno de los que abrió.
+  const all = (sig) => { try { process.kill(-child.pid, sig); return true; } catch { return false; } };
+  if (all('SIGTERM')) setTimeout(() => all('SIGKILL'), 5000).unref();
 }
 
 /** Lanza un CLI que emite JSON por líneas. Resuelve con {code, stderr}. */
 export function runJsonl(cmd, args, { cwd, input, env, onJson, signal, timeoutMs = 60 * 60_000 }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
-    const child = spawn(cmd, args, { cwd, env: { ...agentEnv(), ...env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, env: { ...agentEnv(), ...env }, windowsHide: true, ...GROUP, stdio: ['pipe', 'pipe', 'pipe'] });
     let stderr = '';
     let stopped = null;
     const stop = (reason) => { stopped = reason; killTree(child); };
@@ -38,7 +42,7 @@ export function runJsonl(cmd, args, { cwd, input, env, onJson, signal, timeoutMs
 
 /** Conversación corta por stdin/stdout: envía mensajes y espera a que pick() devuelva algo. */
 export async function ask(cmd, args, { first, onMessage, env, timeoutMs = 25_000 }) {
-  const child = spawn(cmd, args, { env: { ...agentEnv(), ...env }, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(cmd, args, { env: { ...agentEnv(), ...env }, windowsHide: true, ...GROUP, stdio: ['pipe', 'pipe', 'ignore'] });
   const send = (o) => child.stdin.write(JSON.stringify(o) + '\n');
   try {
     return await new Promise((resolve, reject) => {

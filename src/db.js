@@ -41,6 +41,9 @@ export function openDb(file) {
       author TEXT NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS board_run ON board(run_id, id);
     CREATE TABLE IF NOT EXISTS notes(project_id INTEGER NOT NULL, hash TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(project_id, hash));
+    CREATE INDEX IF NOT EXISTS messages_project ON messages(project_id, id);
+    CREATE INDEX IF NOT EXISTS runs_project ON runs(project_id, id);
+    CREATE INDEX IF NOT EXISTS tasks_run ON tasks(run_id, id);
     CREATE INDEX IF NOT EXISTS usage_project ON usage(project_id, created_at);
   `);
   const column = (table, name, type) => {

@@ -19,6 +19,7 @@ main() {
   esac
 
   if [ "${1:-}" = "--quitar" ]; then
+    [ ! -x "$DIR/linkais" ] || "$DIR/linkais" --parar --ya || true
     rm -rf "$DIR" "$MACAPP"
     rm -f "$BIN/linkais" "$DESKTOP"
     echo "LinkAIs quitado. Tus datos siguen en $HOME/.aiplatform."

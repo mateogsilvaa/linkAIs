@@ -16,7 +16,7 @@ export const until = async (fn, what) => {
   assert.fail(`No llegó a: ${what}`);
 };
 
-export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], check = '', opinion, goal, system, login, models } = {}) {
+export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, approve = () => true, links = [], remember = [], check = '', opinion, goal, system, login, models, desktop = async () => null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aip-'));
   const calls = [];
   const fake = (id) => ({
@@ -37,7 +37,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
       return { text: 'hecho', usage };
     },
   });
-  const app = createApp({ home: path.join(root, 'home'), providers: { claude: fake('claude'), codex: fake('codex'), local: { ...fake('local'), ...local } }, pollMs: 40, connections: async () => links, remotePort: 0, system, login });
+  const app = createApp({ home: path.join(root, 'home'), providers: { claude: fake('claude'), codex: fake('codex'), local: { ...fake('local'), ...local } }, pollMs: 40, connections: async () => links, remotePort: 0, system, login, desktop });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://localhost:${app.server.address().port}`;
   t.after(async () => {

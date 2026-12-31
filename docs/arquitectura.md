@@ -1,6 +1,6 @@
 # Cómo está hecho LinkAIs
 
-Versión 0.1.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
+Versión 0.2.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 
@@ -188,6 +188,17 @@ El historial va aparte, en `local/`, y en tu carpeta no se crea nada. Los archiv
 4. Si llegan varios mensajes a la vez, el motor los atiende de uno en uno.
 
 Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y desvincular solo se hace en el ordenador. Por la puerta del móvil todo necesita la llave, aunque la petición diga venir de este ordenador.
+
+## Avisos
+
+- **Cuándo.** El orquestador emite `notice` si un plan espera el visto bueno, un trabajo termina o se para solo, un objetivo acaba o se bloquea, y si llega una respuesta. Nunca por algo que haces tú (`tell` en `src/orchestrator.js`).
+- **A quién.** Cada pantalla dice qué proyecto mira y si la estás usando (`POST /api/here`). Si alguna lo tiene delante, no sale nada. A los dos minutos sin tocarla, ya no cuenta.
+- **En el ordenador** (`src/notify.js`). Aviso de Windows, `osascript` en Mac o `notify-send` en Linux. En Windows, pulsarlo abre `linkais://p/<proyecto>`.
+- **En el móvil.** Web Push con `node:crypto`, sin dependencias: cifrado RFC 8291 y firma VAPID. Solo se envía a los servicios de Apple, Google, Mozilla y Microsoft.
+
+## Terminal
+
+`src/cli.js` es otro cliente del mismo motor: la misma API y los mismos avisos en directo. `src/term.js` tiene lo que no sabe nada de LinkAIs: medir y partir texto, la zona viva de abajo y la caja de escribir. Lo que llega de una IA pasa por `safe`, que quita las secuencias de control. Sin una terminal interactiva, funciona línea a línea.
 
 ## Seguridad y privacidad
 

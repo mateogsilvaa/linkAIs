@@ -53,6 +53,12 @@ Name: "{userdesktop}\LinkAIs"; Filename: "{app}\LinkAIs.exe"; Tasks: escritorio
 [Run]
 Filename: "{app}\LinkAIs.exe"; Description: "{cm:LaunchProgram,LinkAIs}"; Flags: nowait postinstall skipifsilent
 
+[Registry]
+; Lo que LinkAIs apunta al usarlo: fuera también al desinstalar.
+Root: HKCU; Subkey: "Software\Classes\linkais"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\LinkAIs"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "LinkAIs"; ValueType: none; Flags: dontcreatekey uninsdeletevalue
+
 [UninstallRun]
 ; El motor puede seguir abierto: sin cerrarlo, se quedarían archivos.
 Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process | Where-Object {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "cerrar"

@@ -31,15 +31,15 @@ export function createVoice({ home, emit = () => {}, files = FILES, run = exec, 
   async function fetchFile(f, to) {
     const r = await download(f.url, { signal: AbortSignal.timeout(1_800_000) });
     if (!r.ok) throw new Error(`La descarga ha fallado (${r.status}).`);
-    const hash = createHash('sha256'), out = fs.createWriteStream(to);
+    const hash = createHash('sha256'), out = await fs.promises.open(to, 'w');
     let told = 0;
     try {
       for await (const part of r.body) {
         hash.update(part); done += part.length;
-        if (!out.write(part)) await new Promise((ok, no) => { out.once('drain', ok); out.once('error', no); });
+        await out.writeFile(part);
         if (Date.now() - told > 500) { told = Date.now(); emit({ type: 'voice', ...status() }); }
       }
-    } finally { await new Promise((ok) => out.end(ok)); }
+    } finally { await out.close(); }
     if (hash.digest('hex') !== f.sha) throw new Error('El archivo descargado no es el esperado, así que no lo he usado.');
   }
   async function install() {

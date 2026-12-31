@@ -22,6 +22,7 @@ const ART = {
   team: () => i('checks', i('job on', i('spin'), 'Codex 1'), i('job on', i('spin'), 'Codex 2'), i('job on', i('spin'), 'Claude 1')),
   goal: () => i('loop', h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, h('circle', { cx: 60, cy: 60, r: 46 }), h('circle', { cx: 60, cy: 60, r: 46, class: 'go' })), i('orb me', icon('check'))),
   more: () => i('talk', i('job', icon('check'), 'Reservas'), i('mine', 'Y añade un mapa'), i('job on', i('spin'), 'Mapa')),
+  notices: () => [i('orb me', icon('check')), i('arrow', icon('back')), i('checks', i('job', icon('check'), 'Terminado'), i('job on', icon('send'), 'Te necesita'))],
   term: () => i('talk', i('mine', 'linkais'), i('yours codex', i(''), i(''))),
   quota: () => i('bars', i('claude', i('')), i('codex', i(''))),
 };
@@ -63,7 +64,7 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         h('p', { class: 'mute' }, 'El plan te dice qué tarea usará cada conector antes de que lo apruebes.'),
         h('div', { class: 'btns' }, !AWAY && btn('Añadir conector', 'plus', act.connector), S.id && btn('Ver los que tengo', 'link', act.links, 'quiet'))]],
       ['term', 'open', 'En la terminal', 'Lo mismo, escribiendo «linkais»', optional, () => [
-        steps('Abre una terminal en la carpeta de tu proyecto.', 'Escribe «linkais» y pide lo que quieras.', 'Aprueba el plan con /aprobar. /ayuda enseña el resto.'),
+        steps('Abre una terminal en la carpeta de tu proyecto.', 'Escribe «linkais» y pide lo que quieras.', 'Elige con las flechas: empezar el plan, ver los cambios o integrarlos. Con / salen todas las órdenes.'),
         h('p', { class: 'mute' }, 'Es el mismo motor: lo que hagas allí lo ves aquí y en el móvil. Lo tienes con el instalador; desde el código es «npm run cli».')]],
       ['phone', 'phone', 'Tu móvil', 'Sigue los trabajos desde cualquier sitio', AWAY ? ['ok', 'Conectado'] : phone ? ['ok', phone === 1 ? '1 móvil' : `${phone} móviles`] : optional, () => [
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
@@ -82,6 +83,10 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         h('p', { class: 'mute' }, 'Trabajan en una copia. Tu carpeta no cambia hasta el final, y solo si tienes puesto «Aprobar solo» o lo integras tú.'),
         h('div', { class: 'btns' }, btn('Poner un objetivo', 'play', act.goal))]],
     ]], ['En el día a día', [
+      ['notices', 'send', 'Avisos', 'Cuando te necesiten o hayan acabado', act.noticesOn() ? ['ok', 'Activados'] : optional, () => [
+        h('p', {}, 'Te llega un aviso cuando un plan espera tu visto bueno, cuando un trabajo termina y cuando algo se atasca. Si ya lo estás mirando, no.'),
+        AWAY ? steps('En el iPhone, abre LinkAIs desde la pantalla de inicio.', 'Activa los avisos en Ajustes y acepta el permiso.') : steps('En este ordenador ya funcionan, aunque la ventana esté cerrada.', 'En el móvil, abre LinkAIs allí y actívalos en sus Ajustes.'),
+        S.id && h('div', { class: 'btns' }, btn('Ajustar los avisos', 'settings', act.notices))]],
       ['files', 'clip', 'Adjuntar archivos', 'Fotos, documentos, datos o un ZIP', null, () => [
         steps('Pulsa el clip de la caja de texto. En el ordenador también puedes soltar los archivos en la ventana o pegar una captura.', 'Escribe qué quieres que hagan con ellos y envía.'),
         h('p', { class: 'mute' }, 'Hasta 10 por mensaje y 100 MB cada uno. Se guardan en tu ordenador, fuera de la carpeta del proyecto. La IA local solo puede leer los de texto.')]],

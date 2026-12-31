@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { agentEnv } from './config.js';
-import { killTree } from './proc.js';
+import { GROUP, killTree } from './proc.js';
 
 // Comprobar no necesita una IA: LinkAIs ejecuta las pruebas del proyecto y solo gasta cuota si algo falla.
 const SAFE = /^(npm test|npm run [\w:-]+|node --test(?: [\w./*-]+)*|python -m pytest(?: [\w./-]+)*|cargo test|go test \.\/\.\.\.)$/;
@@ -21,7 +21,7 @@ export function runProof(root, { dir, cmd }, signal, ms = 240_000) {
     if (signal?.aborted) return reject(signal.reason);
     let log = '', late = false;
     // La orden ya ha pasado la lista: con intérprete, porque npm en Windows es un .cmd.
-    const child = spawn(cmd, { cwd, shell: true, windowsHide: true, env: { ...agentEnv(), CI: '1', NODE_TEST_CONTEXT: undefined }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, { cwd, shell: true, windowsHide: true, ...GROUP, env: { ...agentEnv(), CI: '1', NODE_TEST_CONTEXT: undefined }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log = (log + d).slice(-60_000); });
     const timer = setTimeout(() => { late = true; killTree(child); }, ms);
     const cut = () => killTree(child);

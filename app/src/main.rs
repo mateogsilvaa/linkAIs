@@ -73,6 +73,20 @@ fn probe(port: u16) -> Found {
     }
 }
 
+/// Al pulsar un aviso llega «linkais://p/3»: el motor lleva la ventana a ese proyecto.
+fn asked() -> Option<u32> {
+    env::args().find_map(|a| a.strip_prefix("linkais://p/").and_then(|x| x.trim_end_matches('/').parse().ok()))
+}
+fn go(port: u16) {
+    let Some(id) = asked() else { return };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else { return };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    let body = format!("{{\"project\":{id}}}");
+    let _ = write!(s, "POST /api/open HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    let _ = s.read_to_string(&mut String::new());
+}
+
 /// Todo lo que cuelga de este grupo termina con la ventana, aunque el programa falle.
 fn job() -> HANDLE {
     unsafe {
@@ -117,6 +131,7 @@ fn splash(icon: &str) -> String {
 }
 
 fn main() {
+    let port: u16 = env::var("AIP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4317);
     // Una sola ventana: abrirlo otra vez trae la que ya hay.
     unsafe {
         CreateMutexW(null(), 1, wide("LinkAIs-ventana").as_ptr());
@@ -128,10 +143,10 @@ fn main() {
                 }
                 SetForegroundWindow(w);
             }
+            go(port);
             return;
         }
     }
-    let port: u16 = env::var("AIP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4317);
     let home = env::var_os("AIP_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default()).join(".aiplatform"));
     let _ = fs::create_dir_all(&home);
     let Some(root) = root() else {
@@ -236,7 +251,8 @@ fn main() {
         *flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(Msg::Ready) => {
-                let _ = webview.load_url(&base);
+                // Abierto desde un aviso: directo a ese proyecto.
+                let _ = webview.load_url(&asked().filter(|id| *id > 0).map_or(base.clone(), |id| format!("{base}/#{id}/chat")));
             }
             Event::UserEvent(Msg::Failed(why)) => {
                 ask(&why, MB_ICONERROR);

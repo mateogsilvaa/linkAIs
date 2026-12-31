@@ -19,6 +19,7 @@ import { discover, publicView, addConnection } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
 import { createAccounts, PAID } from './accounts.js';
 import { createPet } from './pet.js';
+import { createNotifier, desktopNotice } from './notify.js';
 import { fingerprint, loads, supervise, watch, RESTART } from './update.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,12 +62,20 @@ async function bodyOf(req) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return no(400, 'La petición no se entiende.'); }
 }
 
-export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login, fix = repair, connect = addConnection, voice: voiceOpts = {} } = {}) {
+export function createApp({ home = HOME, providers = { claude, codex, local }, pollMs, connections = discover, remotePort = PORT + 1, system = {}, login, fix = repair, connect = addConnection, voice: voiceOpts = {}, desktop, onQuit } = {}) {
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
   const pet = createPet(db);
-  const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
+  const notifier = createNotifier({ db, desktop: desktop ?? desktopNotice({ root: ROOT, port: () => server.address()?.port }) });
+  const emit = (e) => {
+    const line = `data: ${JSON.stringify(e)}\n\n`;
+    for (const c of clients.keys()) {
+      // Un móvil dormido no lee: antes que llenar la memoria, se corta. Al despertar se conecta y lo pide todo.
+      if (c.writableLength > 1e6) c.destroy(); else c.write(line);
+    }
+    if (e.type === 'notice') notifier.notice(e).catch((x) => console.error(`Aviso: ${x.message}`));
+  };
   const accounts = createAccounts({ db, providers, home, ...(login ? { login } : {}), onChange: (a) => { quota.forget(a); emit({ type: 'accounts' }); } });
   const quota = createQuota({ db, providers, accounts });
   const voice = createVoice({ home, emit, ...voiceOpts });
@@ -175,9 +184,28 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const state = p && !p.archived ? 'added' : !isDir(dir) ? (fs.existsSync(dir) ? 'invalid' : 'new') : (await isRepoRoot(dir)) ? 'repo' : fs.readdirSync(dir).length ? 'nogit' : 'new';
       return { state, dirs };
     },
-    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: db.kv('tour') === TOUR, screens: clients.size }),
+    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: db.kv('tour') === TOUR, screens: clients.size, busy: !idle() }),
+    /** Cierra el motor. Con trabajo en marcha, solo si se insiste: queda en pausa y guardado. */
+    'POST /api/quit': (_, b) => {
+      if (!onQuit) throw new Error('Este motor no se puede cerrar desde aquí.');
+      if (b.force !== true && !idle(1)) throw Object.assign(new Error('Las IAs están trabajando.'), { code: 409 });
+      setTimeout(onQuit, 100);
+      return {};
+    },
     'POST /api/tour': () => { db.setKv('tour', TOUR); return {}; },
     'POST /api/pet': (_, b) => pet.beat(b),
+    'GET /api/notices': (_, b, q, phone) => notifier.status(phone?.id),
+    'POST /api/notices': (_, b, q, phone) => {
+      if (!phone) notifier.setDesktop(b.on === true);
+      else if (b.on === true) notifier.subscribe(phone.id, b.sub);
+      else notifier.forget(phone.id);
+      return notifier.status(phone?.id);
+    },
+    'POST /api/notices/test': async (_, b, q, phone) => { const why = await notifier.test(phone?.id); if (why) throw new Error(`El aviso no ha salido. ${why}`); return {}; },
+    /** Cada pantalla dice si la tienes delante, para no avisarte de lo que ya ves. */
+    'POST /api/here': (_, b, q, phone) => { const c = [...clients.keys()].find((x) => x.screen && x.screen === b.screen); if (c) notifier.seen(c, phone?.id, b); return {}; },
+    /** Al pulsar un aviso de Windows, la ventana va a ese proyecto. */
+    'POST /api/open': (_, b) => { const p = mustProject(b.project); for (const [c, d] of clients) if (!d) c.write(`data: ${JSON.stringify({ type: 'go', projectId: p.id })}\n\n`); return {}; },
     'GET /api/remote': () => phones(),
     'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await phones() }),
     'POST /api/remote/off': async () => { await remote.disable(); return phones(); },
@@ -334,7 +362,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       }
       if (!phone) return fail(401, 'Este móvil no está vinculado.');
       // Quién puede entrar solo se decide delante del ordenador.
-      if (/^\/api\/(remote|tour|accounts|voice\/install|connections)|\/locked$/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
+      if (/^\/api\/(remote|tour|accounts|open|quit|voice\/install|connections)|\/locked$/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
     // Lo que Claude y Codex piden a la IA local mientras hacen una tarea. Nunca desde fuera.
@@ -349,9 +377,10 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(`data: ${JSON.stringify({ type: 'version', v: version() })}\n\n`);
+      res.screen = url.searchParams.get('screen');
       clients.set(res, phone?.id ?? null);
       if (phone) emit({ type: 'phones' });
-      req.on('close', () => { clients.delete(res); if (phone) emit({ type: 'phones' }); });
+      req.on('close', () => { clients.delete(res); notifier.gone(res); if (phone) emit({ type: 'phones' }); });
       return;
     }
     if (!url.pathname.startsWith('/api/')) {
@@ -377,7 +406,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const key = `${req.method} ${m ? `/api/${m[1]}/:id${m[3] ?? ''}` : url.pathname}`;
       if (!Object.hasOwn(routes, key)) return fail(404, 'No existe');
       const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : key.endsWith('/:id/voice') ? await audioOf(req) : key.endsWith('/:id/files') ? rawOf(req) : await bodyOf(req);
-      reply(200, JSON.stringify(await routes[key](m?.[2], body, url.searchParams)));
+      reply(200, JSON.stringify(await routes[key](m?.[2], body, url.searchParams, phone)));
     } catch (e) { fail(Number.isInteger(e.code) ? e.code : 400, e.message); } finally { working -= change; }
   };
   // Tailscale y el navegador reutilizan conexiones: con los 5 s de serie, un mensaje podía salir por una que se acababa de cerrar.
@@ -402,10 +431,10 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     };
   })();
   const remote = createRemote({ db, listen: far.open, close: far.close, exe: path.join(ROOT, 'LinkAIs.exe'), ...system,
-    onRevoke: (id) => { for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
+    onRevoke: (id) => { notifier.forget(id); for (const [c, d] of clients) if (d && (id === null || d === id)) c.end(); } });
   for (const p of db.all('SELECT DISTINCT project_id FROM inbox WHERE done=0')) next(p.project_id);
   /** Nadie está esperando nada: se puede reiniciar. */
-  const idle = () => !db.get("SELECT 1 FROM runs WHERE status='running'") && !working && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting || orch.pushing(p.id));
+  const idle = (mine = 0) => !db.get("SELECT 1 FROM runs WHERE status='running'") && working <= mine && !db.all('SELECT id FROM projects').some((p) => orch.busy(p.id).chatting || orch.pushing(p.id));
   return { server, db, orch, quota, remote, emit, idle };
 }
 
@@ -414,7 +443,7 @@ const MAIN = fileURLToPath(import.meta.url);
 const direct = !!process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(MAIN);
 if (direct && !process.argv.includes('--motor')) supervise(MAIN);
 else if (direct) {
-  const { server, orch, remote, emit, idle } = createApp();
+  const { server, orch, remote, emit, idle } = createApp({ onQuit: () => bye() });
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
   server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
   remote.start().catch((e) => console.error(`Acceso desde el móvil: ${e.message}`));

@@ -30,3 +30,10 @@ test('el tiempo con la app cerrada no cuenta, ni se cuenta doble con dos pantall
   for (let i = 0; i < 4; i++) { t += 15_000; pet.beat(); }
   assert.equal(kv.pet.seconds, 60);
 });
+
+test('cada mascota del motor tiene su dibujo, y solo usa los dos colores del logo', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../public/pet.js', import.meta.url), 'utf8');
+  const names = [...src.matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
+  assert.deepEqual(names, KINDS);
+  assert.deepEqual([...new Set(src.match(/#[0-9a-f]{6}/g))].sort(), ['#15141d', '#4d7cff', '#ec5a34']);
+});

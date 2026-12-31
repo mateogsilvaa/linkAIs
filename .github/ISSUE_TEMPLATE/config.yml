@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security / Seguridad
+    url: https://github.com/mateogsilvaa/linkAIs/blob/main/SECURITY.md
+    about: Report a vulnerability in private / Avisa en privado de un fallo de seguridad
+  - name: Guide / Guía
+    url: https://github.com/mateogsilvaa/linkAIs/blob/main/docs/guide.md
+    about: How to do each thing / Cómo se hace cada cosa

@@ -8,10 +8,13 @@ const exec = promisify(execFile);
 const apart = new Map();
 export const useApart = (dir, gitdir) => apart.set(dir, gitdir);
 export const git = (cwd, ...args) => call(cwd, args);
+// Tus ajustes de git no deben cambiar lo que LinkAIs lee: colores, prefijos de los cambios o nombres con tildes escritos en clave.
+const PLAIN = ['core.quotepath=off', 'color.ui=false', 'diff.noprefix=false', 'diff.mnemonicPrefix=false'].flatMap((x) => ['-c', x]);
+const ENV = { LANGUAGE: 'en', GIT_TERMINAL_PROMPT: '0' }; // los avisos se reconocen en inglés, y nadie puede contestar a una pregunta
 async function call(cwd, args, input, onOut) {
   try {
     const at = apart.get(cwd);
-    const job = exec('git', at ? ['--git-dir', at, '--work-tree', cwd, ...args] : args, { cwd, windowsHide: true, maxBuffer: 50e6 });
+    const job = exec('git', [...PLAIN, ...(at ? ['--git-dir', at, '--work-tree', cwd] : []), ...args], { cwd, env: { ...process.env, ...ENV }, windowsHide: true, maxBuffer: 50e6 });
     if (input !== undefined) { job.child.stdin.on('error', () => {}); job.child.stdin.end(input); }
     if (onOut) job.child.stdout.on('data', onOut);
     const { stdout } = await job;
@@ -19,6 +22,14 @@ async function call(cwd, args, input, onOut) {
   } catch (e) {
     if (e.code === 'ENOENT') throw new Error(fs.existsSync(cwd) ? 'No encuentro git en este ordenador.' : `La carpeta ya no existe: ${cwd}`);
     throw new Error(`git ${args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c')}: ${(e.stderr || e.stdout || e.message).trim()}`);
+  }
+}
+
+/** Las líneas cambiadas. Si son una barbaridad, valen las primeras: peor es no poder ver nada. */
+export async function patch(cwd, from) {
+  try { return (await exec('git', [...PLAIN, 'diff', '--no-ext-diff', from, 'HEAD'], { cwd, windowsHide: true, maxBuffer: 30e6, env: { ...process.env, ...ENV } })).stdout.trimEnd(); } catch (e) {
+    if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return e.stdout;
+    throw new Error(`git diff: ${(e.stderr || e.message).trim()}`);
   }
 }
 
@@ -242,7 +253,7 @@ export async function fold(main, slot, branch, title, from) {
 /** El cambio, sin lo que no hace falta leer para juzgarlo: bloqueos, datos y archivos enormes van solo contados. */
 export async function reviewDiff(wt, from, max = 70_000) {
   const stat = await git(wt, 'diff', '--stat=160', from, 'HEAD');
-  const parts = (await git(wt, 'diff', from, 'HEAD')).split(/^(?=diff --git )/m).filter(Boolean);
+  const parts = (await patch(wt, from)).split(/^(?=diff --git )/m).filter(Boolean);
   const dull = /^diff --git .*(lock\.(json|yaml)|\.lock|\.min\.\w+|\.(svg|csv|geojson|map|snap))$/m, out = [], cut = [];
   for (const p of parts) {
     const name = p.match(/^diff --git a\/(.+?) b\//)?.[1] ?? '', each = dull.test(p.split('\n')[0]) ? 0 : /\.json$/.test(name) ? 2000 : 14_000;
@@ -342,7 +353,7 @@ export async function mergeRun(repo, run) {
   await snapshot(repo);
   const cur = await git(repo, 'branch', '--show-current');
   if (cur !== run.base) throw new Error(`El proyecto está en la rama «${cur}» y este trabajo salió de «${run.base}». Cambia de rama y vuelve a intentarlo.`);
-  const mess = (await git(repo, '-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''));
+  const mess = (await git(repo, 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''));
   if (mess.length) throw trouble('guardar', `Has cambiado ${some(mess)} y git aún no lo tiene guardado. Guarda tus cambios y vuelve a integrar: así no se pierde nada.`);
   const half = await marked(run.worktree, run.base_sha, run.branch);
   if (half.length) throw trouble('choque', `Quedan marcas de un choque sin resolver en ${some(half)}.`);
@@ -368,7 +379,7 @@ export async function mergeRun(repo, run) {
     }
     await git(repo, ...(await author(repo)), 'merge', '--no-ff', '-m', `Integra: ${run.title}`, run.branch);
   } catch (e) {
-    const clash = (await git(repo, '-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean);
+    const clash = (await git(repo, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean);
     await git(repo, 'merge', '--abort').catch(() => {});
     back();
     if (clash.length) throw trouble('choque', `Tu proyecto ha cambiado mientras tanto en los mismos sitios: ${some(clash)}. Hay que juntar las dos versiones.`);

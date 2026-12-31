@@ -44,6 +44,8 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     db.insert('messages', { project_id: projectId, author, text, created_at: Date.now(), ...extra });
     changed(projectId);
   };
+  /** Avisa a quien no esté mirando: hace falta tu visto bueno, algo ha terminado o se ha atascado. */
+  const tell = (projectId, title, body) => { if (!closing) emit({ type: 'notice', projectId, project: db.project(projectId)?.name ?? '', title, body }); };
   const setRun = (run, row) => { db.update('runs', run.id, row); Object.assign(run, row); changed(run.project_id); };
   /** El trabajo abierto: el que está en marcha o, si no, el último en pausa. */
   const openRun = (projectId) => db.get("SELECT * FROM runs WHERE project_id=? AND status IN ('running','paused') ORDER BY status='running' DESC, id DESC", projectId);
@@ -353,11 +355,12 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       if (!pushing(projectId)) return;
       for (const m of (r.remember ?? []).slice(0, 3)) db.remember(projectId, String(m), who);
       say(projectId, who, r.reply);
-      if (r.state === 'bloqueado') { park(projectId, 'Necesita algo de ti: está en la conversación.'); return; }
+      if (r.state === 'bloqueado') { tell(projectId, 'Necesita algo de ti', r.reply); park(projectId, 'Necesita algo de ti: está en la conversación.'); return; }
       if (r.state === 'conseguido') {
         setGoal(projectId, { state: 'done', why: null });
         const done = db.get("SELECT * FROM runs WHERE project_id=? AND status='ready' ORDER BY id DESC", projectId);
         say(projectId, 'system', `Objetivo conseguido${goal.rounds ? ` en ${goal.rounds} ${goal.rounds === 1 ? 'vuelta' : 'vueltas'}` : ''}.${checked ? '' : ' La otra IA no estaba disponible para comprobarlo.'}${done && !project.settings.auto ? ' Mira los cambios y decide si los integras.' : ''}`);
+        if (!(done && project.settings.auto)) tell(projectId, 'Objetivo conseguido', done ? 'Mira los cambios y decide si los integras.' : r.reply);
         if (done) due.add(done.id);
         return;
       }
@@ -370,14 +373,14 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     } catch (e) {
       if (closing) return;
       if (ctl.signal.aborted) return park(projectId, 'Lo has parado tú.');
-      if (e instanceof Paused && !e.busy) { park(projectId, e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo. ${e.message}`); }
+      if (e instanceof Paused && !e.busy) { park(projectId, e.message); tell(projectId, 'Objetivo en pausa', e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo. ${e.message}`); }
       again(projectId, e);
     } finally { chatting.delete(projectId); changed(projectId); onFree(projectId); soon(projectId); }
   }
   /** Un fallo suelto no para el objetivo: se reintenta, hasta tres veces seguidas. */
   function again(projectId, e) {
     const fails = (goalOf(projectId)?.fails ?? 0) + 1;
-    if (fails > 3) { park(projectId, e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo: ha fallado varias veces seguidas. ${e.message}`); }
+    if (fails > 3) { park(projectId, e.message); tell(projectId, 'Objetivo en pausa', e.message); return say(projectId, 'system', `He dejado de trabajar en el objetivo: ha fallado varias veces seguidas. ${e.message}`); }
     const wait = e.busy ? pollMs * 13 : pollMs / 9;
     setGoal(projectId, { fails, until: Date.now() + wait });
     if (e.busy) say(projectId, 'system', `${e.message.split('. ')[0]}. Vuelvo a intentarlo en unos minutos.`);
@@ -402,14 +405,16 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   }
   /** Integra sin preguntar, solo si la revisión está conforme. */
   async function settle(run) {
-    if (run.proof?.bad) return say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${run.proof.text}» no pasa. Míralo y decide.`, { run_id: run.id });
+    const ask = (why) => tell(run.project_id, 'Necesita tu visto bueno', `«${run.title}»: ${why}`);
+    if (run.proof?.bad) return ask(`«${run.proof.text}» no pasa.`), say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${run.proof.text}» no pasa. Míralo y decide.`, { run_id: run.id });
     const tasks = db.tasks(run.id), bad = tasks.find((t) => t.review && (!t.review.approved || t.review.incomplete));
-    if (bad) return say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${bad.title}» no tiene el visto bueno de la revisión. Míralo y decide.`, { run_id: run.id });
-    try { await locked(run.project_id, () => merge(run)); } catch {
+    if (bad) return ask('la revisión no está conforme.'), say(run.project_id, 'system', `No integro «${run.title}» por mi cuenta: «${bad.title}» no tiene el visto bueno de la revisión. Míralo y decide.`, { run_id: run.id });
+    try { await locked(run.project_id, () => merge(run)); tell(run.project_id, 'Terminado e integrado', `«${run.title}» ya está en tu proyecto.`); } catch {
       if (closing) return;
       // El motivo ya está en la conversación. Un choque se intenta resolver una vez.
       const now = db.run(run.id);
-      if (now.trouble === 'choque' && now.status === 'ready' && !tasks.some((t) => t.key.startsWith('choque'))) await locked(run.project_id, () => solve(now)).catch((e) => say(run.project_id, 'system', `No he podido juntar las dos versiones. ${e.message}`, { run_id: run.id }));
+      if (now.trouble === 'choque' && now.status === 'ready' && !tasks.some((t) => t.key.startsWith('choque'))) await locked(run.project_id, () => solve(now)).catch((e) => { ask(e.message); say(run.project_id, 'system', `No he podido juntar las dos versiones. ${e.message}`, { run_id: run.id }); });
+      else ask(now.error ?? 'no se ha podido integrar.');
     }
   }
 
@@ -472,13 +477,15 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
         if (done && (done.trouble || /integr|merge|fusion|incorpor|junta/i.test(text))) await locked(projectId, () => (json.action === 'resolver' && done.trouble === 'choque' ? solve(done) : merge(done))).catch(() => {});
         return;
       }
-      if (!json.has_plan) return say(projectId, lead, json.reply);
+      if (!json.has_plan) { tell(projectId, `${NAMES[lead]} te ha contestado`, json.reply); return say(projectId, lead, json.reply); }
       let plan = normalizePlan(json.plan, project, squad);
       say(projectId, lead, json.reply);
       plan = await opinion(plan, { project, lead, text, b, squad, free, ctx, stage });
       const runId = propose(projectId, plan);
       if (project.settings.auto || pushing(projectId)) await approve(runId);
+      else tell(projectId, 'Necesita tu visto bueno', `Plan «${plan.title}», ${plan.tasks.length} ${plan.tasks.length === 1 ? 'tarea' : 'tareas'}.`);
     } catch (e) {
+      if (!ctl.signal.aborted) tell(projectId, 'No he podido contestar', e.message);
       say(projectId, 'system', ctl.signal.aborted ? 'Respuesta cancelada.' : `No he podido contestar. ${e.message}`);
     } finally { chatting.delete(projectId); changed(projectId); soon(projectId); }
   }
@@ -696,12 +703,13 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       const files = (k, w) => (k ? [`${k} de ${w}`] : []);
       const what = !n ? '' : !n.all ? ' No ha cambiado ningún archivo.' : ` Ha cambiado ${n.all} ${n.all === 1 ? 'archivo' : 'archivos'}: ${[...files(n.code, 'código'), ...files(n.tests, 'pruebas'), ...files(n.rest, 'datos, imágenes o documentos')].join(', ')}.`;
       say(project.id, 'system', `«${run.title}» está terminado.${what}${open ? ` Atención: ${open === 1 ? 'una tarea no tiene' : `${open} tareas no tienen`} el visto bueno de la revisión.` : ''}${broken ? ` Atención: «${run.proof.text}» no pasa.` : ''}${self ? ` Sin revisión cruzada en ${self === 1 ? 'una tarea' : `${self} tareas`}: la revisó la misma IA que la hizo.` : ''}${pushing(project.id) ? ' Compruebo si falta algo para el objetivo.' : project.settings.auto ? '' : ' Mira los cambios y decide si los integras.'}`, { run_id: run.id });
-      if (pushing(project.id)) setGoal(project.id, { fails: 0, until: 0 }); else due.add(run.id);
+      if (pushing(project.id)) setGoal(project.id, { fails: 0, until: 0 }); else { due.add(run.id); if (!project.settings.auto) tell(project.id, 'Terminado', `«${run.title}» está listo. Mira los cambios y decide si los integras.`); }
     } catch (e) {
       setRun(run, { status: 'paused', error: e.message });
       const kept = saved == null ? '' : saved ? ` El progreso está guardado (${saved} ${saved === 1 ? 'archivo' : 'archivos'}): al reanudar sigue donde estaba.` : ' Aún no había cambios en los archivos. Puedes reanudarlo cuando quieras.';
       say(project.id, 'system', `«${run.title}» está en pausa. ${e.message}${kept}`, { run_id: run.id });
-      if (pushing(project.id) && !closing) { if (ctl.signal.aborted || (e instanceof Paused && !e.busy)) park(project.id, e.message); else again(project.id, e); }
+      if (pushing(project.id) && !closing) { if (ctl.signal.aborted || (e instanceof Paused && !e.busy)) { park(project.id, e.message); if (!ctl.signal.aborted) tell(project.id, 'Objetivo en pausa', e.message); } else again(project.id, e); }
+      else if (!ctl.signal.aborted) tell(project.id, 'En pausa', `«${run.title}»: ${e.message}`);
     } finally { active.delete(run.id); bells.delete(run.id); changed(run.project_id); soon(run.project_id); }
   }
 
@@ -805,15 +813,16 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     resume: (id) => {
       const run = need(id, 'paused'), open = db.get("SELECT * FROM runs WHERE project_id=? AND status='running'", run.project_id);
       if (open) throw new Error(`«${open.title}» está en marcha. Páusalo antes: su progreso se guarda.`);
+      if (locks.has(run.project_id)) throw new Error('Hay otra operación en curso en este proyecto.');
       void work(run);
     },
     pause: (id) => stop(need(id, 'running')),
-    reject: (id) => { const run = need(id, 'proposed'); setRun(run, { status: 'discarded' }); },
+    reject: (id) => { const run = need(id, 'proposed'); return locked(run.project_id, async () => setRun(run, { status: 'discarded' })); },
     diff: async (id) => {
       const run = need(id, 'ready', 'paused');
       // Tras un cierre brusco puede haber cambios a medias sin guardar.
       if (run.status === 'paused') await locked(run.project_id, async () => { need(id, 'paused'); await G.unlock(run.worktree); await G.commitAll(run.worktree, `A medias: ${run.title}`); });
-      return { stat: await G.git(run.worktree, 'diff', '--stat', run.base_sha, 'HEAD'), diff: clip(await G.git(run.worktree, 'diff', run.base_sha, 'HEAD'), 400_000) };
+      return { stat: await G.git(run.worktree, 'diff', '--stat', run.base_sha, 'HEAD'), diff: clip(await G.patch(run.worktree, run.base_sha), 400_000) };
     },
     merge: (id) => {
       const run = need(id, 'ready');
