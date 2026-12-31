@@ -168,4 +168,20 @@ test('la tarea que cierra se revisa con lo que hicieron las demás', async (t) =
   assert.equal(more.length, 0, 'una sola revisión');
   for (const f of ['uno/a.txt', 'dos/a.txt', 'fin/a.txt']) assert.match(r.prompt, new RegExp(`diff --git a/${f}`));
 });
+
+test('en una carpeta sin git, con archivos pesados, cada copia lleva los suyos', async (t) => {
+  const meet = gate(2), dir2 = {};
+  const x = await setup(t, { tasks: [W('uno', ['uno']), W('dos', ['dos'])], onWrite: async (o) => { await meet(); const k = keyOf(o); const b = fs.statSync(path.join(o.cwd, 'pesado.bin')); assert.equal(b.size, 21e6); assert.equal(b.nlink, 3, 'compartido entre las copias, no con la carpeta'); assert.equal(fs.statSync(path.join(dir2.path, 'pesado.bin')).nlink, 1); await new Promise((ok) => setTimeout(ok, 300)); put(o, `${k}/a.txt`, k); if (k === 'dos') put(o, 'pesado.bin', 'nuevo'); } });
+  dir2.path = path.join(x.root, 'sin git'); fs.mkdirSync(dir2.path);
+  fs.writeFileSync(path.join(dir2.path, 'hola.js'), 'export const a = 1;\n'); fs.writeFileSync(path.join(dir2.path, 'pesado.bin'), Buffer.alloc(21e6));
+  const { id } = await x.api('POST', '/api/projects', { name: 'Q', path: dir2.path });
+  const st = () => x.api('GET', `/api/projects/${id}`);
+  await x.api('POST', `/api/projects/${id}/messages`, { text: 'haz algo' });
+  const plan = await until(async () => { const s = await st(); return !s.chatting && s.runs[0]; }, 'plan');
+  await x.api('POST', `/api/runs/${plan.id}/approve`);
+  const r = await until(async () => { const q = (await st()).runs[0]; assert.notEqual(q.status, 'paused', q.error); return q.status === 'ready' && q; }, 'listo');
+  await x.api('POST', `/api/runs/${r.id}/merge`);
+  assert.deepEqual(['uno/a.txt', 'dos/a.txt', 'pesado.bin'].map((f) => fs.readFileSync(path.join(dir2.path, f), 'utf8')), ['uno', 'dos', 'nuevo']);
+  assert.ok(!fs.existsSync(path.join(dir2.path, '.git')));
+});
 });

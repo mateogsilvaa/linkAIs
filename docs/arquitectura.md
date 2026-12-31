@@ -30,13 +30,13 @@ Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanu
 ## Trabajo en equipo
 
 - **Zonas.** Cada tarea que escribe declara sus archivos o carpetas (`files`). Dos tareas van a la vez si no se esperan entre sí ni comparten zona. Sin zona, van una detrás de otra (`src/zones.js`).
-- **Copias.** Si una tarea puede coincidir con otra, trabaja en su propia copia (`worktrees/<proyecto>-<trabajo>-a`, `-b`…). Al terminar, se junta con la común de una en una. Si chocan, lo resuelve en su copia quien acaba de escribir. La tarea que cierra trabaja en la copia común.
+- **Copias.** Si una tarea puede coincidir con otra, trabaja en su propia copia (`worktrees/<proyecto>-<trabajo>-a`, `-b`…). Al terminar, se junta con la común de una en una. Si chocan, lo resuelve en su copia quien acaba de escribir. La tarea que cierra trabaja en la copia común. Los archivos pesados se comparten entre esas copias, sin ocupar más disco. Con tu carpeta no se comparte nada.
 - **Tablón.** Los agentes tienen `leer_tablon`, que puede quedarse esperando una respuesta sin gastar, y `escribir_tablon`. LinkAIs publica solo el debate, lo que termina cada una, los choques y las pruebas. Quien empieza recibe lo último en su encargo. Tú también puedes escribir: lo leen cuando miran el tablón, no al instante.
 - **Paradas.** Al parar o si una tarea falla, cada copia se guarda y se continúa en ella.
 
 ## Cómo se gasta menos
 
-En un proyecto real, el 97 % de los tokens de entrada eran relecturas: cada paso de un agente vuelve a leer toda su conversación. Por eso:
+En un proyecto real, el 98 % de los tokens de entrada eran relecturas: cada paso de un agente vuelve a leer toda su conversación. Por eso:
 
 - Las conversaciones se resumen al pasar de 120.000 tokens y las salidas largas de los programas se recortan.
 - Las tareas son cortas, con esfuerzo medio salvo en lo difícil, y los subagentes solo se usan para leer mucho.

@@ -5,7 +5,7 @@ import { git } from './git.js';
 
 // Un plano del proyecto que se hace una vez y leen todas: así ninguna IA gasta cuota en explorar lo mismo.
 const CODE = /\.(m?[jt]sx?|cjs|py|rb|go|rs|java|kt|swift|c|h|cc|hpp|cpp|cs|php|sql|vue|svelte|astro|html|s?css|glsl|wgsl|lua|dart|gd)$/i;
-const SKIP = /(^|\/)(node_modules|dist|vendor|third_party|\.env[^/]*)(\/|$)|\.min\.|lock\./i;
+const SKIP = /(^|\/)(node_modules|dist|vendor|third_party|historico|archive|backup|\.env[^/]*)(\/|$)|\.min\.|lock\./i;
 const NAMES = [/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/gm, /^(?:async\s+)?(?:def|class)\s+(\w+)/gm, /^pub\s+(?:async\s+)?(?:fn|struct|enum|trait)\s+(\w+)/gm, /^func\s+(?:\([^)]*\)\s*)?([A-Z]\w*)/gm, /^export\s*\{([^}]+)\}/gm];
 const first = (text) => text.slice(0, 1200).match(/^\s*(?:#!.*\n)?\s*(?:\/\/+|#+|\/\*+|<!--|"""|\*)\s*([^\n*]{12,160})/)?.[1].replace(/(-->|\*\/|""")\s*$/, '').trim() ?? '';
 

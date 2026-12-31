@@ -131,12 +131,15 @@ const listed = async (wt) => { try { return path.join(await git(wt, 'rev-parse',
 const readHeavy = async (wt) => { try { return JSON.parse(fs.readFileSync(await listed(wt), 'utf8')); } catch { return null; } };
 const quoted = (f) => `"/${f.replace(/[\\*?[\]]/g, '\\$&').replace(/["\\]/g, '\\$&')}"`;
 
-async function bring(repo, wt, onStep) {
+/** Con `near`, los toma de esa otra copia sin duplicarlos en el disco: sirve entre copias de un mismo trabajo, nunca con tu carpeta. */
+async function bring(repo, wt, onStep, near) {
   const gitdir = apart.get(repo);
   if (!gitdir) return;
+  const there = near && await readHeavy(near);
+  if (near && !Object.keys(there?.files ?? {}).length) { if (there) fs.writeFileSync(await listed(wt), JSON.stringify(there)); return; }
   const { heavy = [], left: out } = JSON.parse(fs.readFileSync(path.join(gitdir, 'linkais.json'), 'utf8'));
   const total = heavy.reduce((a, [, n]) => a + n, 0), disk = await fs.promises.statfs(wt);
-  const fits = disk.bavail * disk.bsize - total > 10e9;
+  const fits = !!near || disk.bavail * disk.bsize - total > 10e9;
   const files = {};
   if (fits && heavy.length) {
     // Fuera de git en esta copia, también si es una IA quien lo ejecuta. Y su contenido no se compara línea a línea.
@@ -150,7 +153,7 @@ async function bring(repo, wt, onStep) {
     onStep({ phase: 'heavy', done, total: heavy.length, part: 0 });
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let x; (x = queue.shift());) {
-        files[x[0]] = await copyHeavy(repo, wt, x[0]);
+        files[x[0]] = near ? await linkHeavy(near, wt, x[0], there.files[x[0]]) : await copyHeavy(repo, wt, x[0]);
         done++; sum += x[1];
         if (Date.now() - told > 120) { told = Date.now(); onStep({ phase: 'heavy', done, total: heavy.length, part: sum / (total || 1) }); }
       }
@@ -169,6 +172,18 @@ async function copyHeavy(repo, wt, f) {
     await fs.promises.copyFile(from, to);
     return { from: was, to: stat(to) };
   } catch (e) { if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT'].includes(e.code)) return null; throw e; }
+}
+async function linkHeavy(near, wt, f, was) {
+  if (!was) return null;
+  const from = path.join(near, f), to = path.join(wt, f);
+  // Si el trabajo ya lo había cambiado, git acaba de ponerlo aquí.
+  if (!stat(to)) {
+    try {
+      await fs.promises.mkdir(path.dirname(to), { recursive: true });
+      await fs.promises.link(from, to).catch(() => fs.promises.copyFile(from, to));
+    } catch (e) { if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT'].includes(e.code)) return null; throw e; }
+  }
+  return { from: was.from, to: stat(to) };
 }
 const pathspec = (dir, args, files) => call(dir, ['--literal-pathspecs', ...args, '--pathspec-from-file=-', '--pathspec-file-nul'], files.join('\0'));
 
@@ -195,11 +210,11 @@ export async function addWorktree(repo, dir, branch, onStep = () => {}) {
 }
 
 /** Una copia más para que otra IA escriba a la vez. Sale de lo que ya lleva hecho el trabajo. */
-export async function addSlot(repo, dir, branch, sha) {
+export async function addSlot(repo, dir, branch, sha, near) {
   if (!fs.existsSync(path.join(dir, '.git'))) {
     await git(repo, 'worktree', 'prune');
     await git(repo, 'worktree', 'add', '-B', branch, dir, sha);
-    try { await bring(repo, dir, () => {}); } catch (e) { await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {}); throw new Error(`No he podido preparar otra copia de trabajo. ${e.message}`); }
+    try { await bring(repo, dir, () => {}, near); } catch (e) { await removeWorktree(repo, { worktree: dir, branch }, { force: true }).catch(() => {}); throw new Error(`No he podido preparar otra copia de trabajo. ${e.message}`); }
   }
   await unlock(dir);
   await git(dir, 'merge', '--abort').catch(() => {});

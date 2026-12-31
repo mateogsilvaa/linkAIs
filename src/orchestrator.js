@@ -542,7 +542,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     // Si se paró a medias, lo que hizo sigue en la copia y se continúa desde ahí.
     const resumed = write && !!task.base_sha;
     const cwd = placeOf(run, task);
-    if (write && task.slot && !(resumed && fs.existsSync(cwd))) await inLine(`git${project.id}`, async () => G.addSlot(project.path, cwd, slotBranch(run, task.slot), resumed ? task.base_sha : await G.git(run.worktree, 'rev-parse', 'HEAD')));
+    if (write && task.slot && !(resumed && fs.existsSync(cwd))) await inLine(`git${project.id}`, async () => G.addSlot(project.path, cwd, slotBranch(run, task.slot), resumed ? task.base_sha : await G.git(run.worktree, 'rev-parse', 'HEAD'), run.worktree));
     else if (write) await G.unlock(cwd);
     if (write && !resumed && !task.slot) await G.resetWorktree(cwd, project.path);
     const sha = task.base_sha ?? await G.git(cwd, 'rev-parse', 'HEAD');
