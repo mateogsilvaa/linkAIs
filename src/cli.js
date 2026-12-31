@@ -66,6 +66,12 @@ export function card(run) {
   return `${rows.join('\n')}\n`;
 }
 
+/** ¿Es el mismo sitio? En Mac y Linux se llega a menudo a una carpeta a través de un enlace. */
+function same(a, b) {
+  const real = (p) => { try { return fs.realpathSync.native(p).toLowerCase(); } catch { return path.resolve(p).toLowerCase(); } };
+  return real(a) === real(b);
+}
+
 /* ---------- Motor ---------- */
 async function api(method, url, body) {
   const r = await fetch(BASE + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -274,7 +280,7 @@ async function main(argv) {
   let queue = Promise.resolve();
   const ready = (async () => {
     const all = await projects();
-    const here = all.find((p) => path.resolve(p.path).toLowerCase() === process.cwd().toLowerCase());
+    const here = all.find((p) => same(p.path, process.cwd()));
     if (here) await open(here);
     else if (all.length) { await list(); out(mute(`  /proyecto 1 para elegir, o /nuevo para añadir esta carpeta.`)); }
     else await list();
@@ -342,7 +348,7 @@ async function main(argv) {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
+if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) {
   if (process.argv.includes('--ayuda') || process.argv.includes('--help')) console.log(`${banner()}\n  linkais                 abre la terminal en tu carpeta\n  linkais "añade cupones"  la abre y pide eso\n\n${COMMANDS.map(([c, d]) => `  ${c.padEnd(12)}${d}`).join('\n')}`);
   else main(process.argv.slice(2)).catch((e) => { console.error(bad(e.message)); process.exit(1); });
 }

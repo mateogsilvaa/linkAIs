@@ -9,8 +9,8 @@ import { card, wrap, COMMANDS } from '../src/cli.js';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.js');
 
-function open(t, x) {
-  const child = spawn(process.execPath, [CLI], { cwd: x.dir, env: { ...process.env, AIP_PORT: String(x.app.server.address().port), NO_COLOR: '1' } });
+function open(t, x, cwd = x.dir) {
+  const child = spawn(process.execPath, [CLI], { cwd, env: { ...process.env, AIP_PORT: String(x.app.server.address().port), NO_COLOR: '1' } });
   let text = '';
   child.stdout.on('data', (d) => { text += d; });
   child.stderr.on('data', (d) => { text += d; });
@@ -49,4 +49,13 @@ test('los renglones no parten palabras y la tarjeta no se descuadra', () => {
   assert.equal(new Set(lines.map((l) => l.length)).size, 1);
   assert.ok(!card(run).includes('\x1b[2J'));
   assert.ok(COMMANDS.length > 15);
+});
+
+test('entrando por un enlace a la carpeta, abre ese proyecto', async (t) => {
+  const x = await setup(t);
+  const link = path.join(x.root, 'atajo');
+  fs.symlinkSync(x.dir, link, 'junction');
+  const c = open(t, x, link);
+  await c.see('Proyecto P');
+  assert.equal(await c.end(), 0);
 });

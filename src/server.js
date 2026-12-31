@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { HOME, PORT, DEFAULT_PROJECT_SETTINGS } from './config.js';
 import { openDb } from './db.js';
 import { createQuota } from './quota.js';
@@ -410,8 +410,10 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
 }
 
 const MAIN = fileURLToPath(import.meta.url);
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && !process.argv.includes('--motor')) supervise(MAIN);
-else if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// Con la ruta real: a través de un enlace, el motor no se daría por aludido y no arrancaría.
+const direct = !!process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(MAIN);
+if (direct && !process.argv.includes('--motor')) supervise(MAIN);
+else if (direct) {
   const { server, orch, remote, emit, idle } = createApp();
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso: ¿la plataforma ya está abierta?` : e.message); process.exit(1); });
   server.listen(PORT, '127.0.0.1', () => console.log(`LinkAIs está en marcha en http://localhost:${PORT}`));
