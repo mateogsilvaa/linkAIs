@@ -13,38 +13,39 @@ const shake = (el) => { if (!reduced()) el.animate({ translate: ['0', '-9px', '8
 const burst = (x, y, n) => particles(x, y, COLORS, n);
 
 /* ---------- Demostración ---------- */
-const task = (who, title, why) => ({ who, title, why });
+/** `after`: qué tareas tienen que acabar antes. `post`: lo que publica en el tablón a mitad. */
+const task = (who, title, why, after = [], post) => ({ who, title, why, after, post });
 const IDEAS = [
   {
     ask: ['Guardar rutas favoritas y poder compartirlas', 'Save favourite routes and share them'], title: ['Rutas favoritas', 'Favourite routes'], tasks: [
-      task('claude', ['Definir cómo se guardan', 'Decide how to store them'], ['Es una decisión delicada: todo lo demás depende de ella.', 'A delicate decision: everything else depends on it.']),
-      task('codex', ['Guardar y listar favoritas', 'Save and list favourites'], ['Es la parte con más código, y a Codex le queda más cuota.', 'The part with the most code, and Codex has more quota left.']),
-      task('claude', ['Diseñar la pantalla', 'Design the screen'], ['Claude acierta más a la primera con la interfaz.', 'Claude gets the interface right first time more often.']),
-      task('codex', ['Enlaces para compartir', 'Sharing links'], ['Se apoya en lo que ya habrá guardado en la segunda tarea.', 'It builds on what the second task will have saved.'])],
+      task('claude', ['Definir cómo se guardan', 'Decide how to store them'], ['Es una decisión delicada: todo lo demás depende de ella.', 'A delicate decision: everything else depends on it.'], [], ['Cada ruta guarda `id`, `nombre` y `km`.', 'Each route stores `id`, `name` and `km`.']),
+      task('codex', ['Guardar y listar favoritas', 'Save and list favourites'], ['Es la parte con más código, y a Codex le queda más cuota.', 'The part with the most code, and Codex has more quota left.'], [0], ['Las favoritas se leen con `listar()`.', 'Use `list()` to read the favourites.']),
+      task('claude', ['Diseñar la pantalla', 'Design the screen'], ['Claude acierta más a la primera con la interfaz.', 'Claude gets the interface right first time more often.'], [0], ['Perfecto, uso `listar()` en la pantalla.', 'Great, I am using `list()` on the screen.']),
+      task('codex', ['Enlaces para compartir', 'Sharing links'], ['No toca la pantalla ni el guardado, así que va a la vez.', 'It touches neither the screen nor the storage, so it runs at the same time.'], [0], ['El enlace se crea con `compartir(id)`.', 'Create the link with `share(id)`.'])],
   },
   {
     ask: ['Añadir un modo oscuro', 'Add a dark mode'], title: ['Modo oscuro', 'Dark mode'], tasks: [
-      task('claude', ['Elegir los colores', 'Choose the colours'], ['Pide criterio visual y revisar el contraste.', 'It needs visual judgement and a contrast check.']),
-      task('codex', ['Cambiar los estilos', 'Update the styles'], ['Es un cambio largo y repetitivo en muchos archivos.', 'A long, repetitive change across many files.']),
-      task('codex', ['Recordar la elección', 'Remember the choice'], ['Es pequeño y toca los mismos archivos.', 'It is small and touches the same files.'])],
+      task('claude', ['Elegir los colores', 'Choose the colours'], ['Pide criterio visual y revisar el contraste.', 'It needs visual judgement and a contrast check.'], [], ['Los colores están en `tema.css`, con su contraste.', 'The colours are in `theme.css`, contrast checked.']),
+      task('codex', ['Cambiar los estilos', 'Update the styles'], ['Es un cambio largo y repetitivo en muchos archivos.', 'A long, repetitive change across many files.'], [0], ['Cambio los botones. No toquéis `botones.css`.', 'I am changing the buttons. Leave `buttons.css` to me.']),
+      task('codex', ['Recordar la elección', 'Remember the choice'], ['Es pequeño y no toca los estilos.', 'It is small and does not touch the styles.'], [0], ['El tema se lee con `leerTema()`.', 'Use `readTheme()` to get the theme.'])],
   },
   {
     ask: ['Poner cupones en la tienda', 'Add coupons to the shop'], title: ['Cupones de descuento', 'Discount coupons'], tasks: [
-      task('codex', ['Calcular el descuento', 'Calculate the discount'], ['Lógica clara y fácil de probar.', 'Clear logic that is easy to test.']),
-      task('claude', ['Campo de cupón en el carrito', 'Coupon field in the basket'], ['Hay que pensar los mensajes de error.', 'The error messages need some thought.']),
-      task('codex', ['Pruebas con casos raros', 'Tests for odd cases'], ['Cupones caducados, repetidos y de más del total.', 'Expired, repeated and larger-than-total coupons.'])],
+      task('codex', ['Calcular el descuento', 'Calculate the discount'], ['Lógica clara y fácil de probar.', 'Clear logic that is easy to test.'], [], ['He dejado `aplicar(cupon, total)` lista.', '`apply(coupon, total)` is ready.']),
+      task('claude', ['Campo de cupón en el carrito', 'Coupon field in the basket'], ['Hay que pensar los mensajes de error.', 'The error messages need some thought.'], [], ['La uso en el carrito. ¿Y si ha caducado?', 'I am using it in the basket. What if it expired?']),
+      task('codex', ['Pruebas con casos raros', 'Tests for odd cases'], ['Cupones caducados, repetidos y de más del total.', 'Expired, repeated and larger-than-total coupons.'], [], ['Devuelve un error con el motivo. Ya tengo la prueba.', 'It returns an error with the reason. Test done.'])],
   },
 ];
 const ANY = [
   task('claude', ['Leer el código y acotar el cambio', 'Read the code and scope the change'], ['Antes de tocar nada conviene saber a qué afecta.', 'It helps to know what is affected before touching anything.']),
-  task('codex', ['Hacer el cambio', 'Make the change'], ['Es donde va la mayor parte del código.', 'Most of the code goes here.']),
-  task('codex', ['Escribir las pruebas', 'Write the tests'], ['Para comprobar que nada se ha roto.', 'To check nothing has broken.'])];
-const D = { phase: 'plan', left: { claude: 54, codex: 67 }, at: 0, part: 0, paused: false, timer: 0 };
+  task('codex', ['Hacer el cambio', 'Make the change'], ['Es donde va la mayor parte del código.', 'Most of the code goes here.'], [0], ['El cambio principal ya funciona.', 'The main change already works.']),
+  task('codex', ['Escribir las pruebas', 'Write the tests'], ['Para comprobar que nada se ha roto.', 'To check nothing has broken.'], [0], ['Escribo las pruebas mientras lo terminas.', 'Writing the tests while you finish.'])];
+const D = { phase: 'plan', left: { claude: 54, codex: 67 }, posts: [], paused: false, timer: 0 };
 const MAX = 120;
 
 function load(idea, text) {
   clearInterval(D.timer); clearTimeout(D.wait);
-  Object.assign(D, { said: text, title: idea?.title ?? ['Tu petición', 'Your request'], tasks: (idea?.tasks ?? ANY).map((t, i) => ({ ...t, id: i, open: false, state: 'wait' })), at: 0, part: 0, paused: false });
+  Object.assign(D, { said: text, title: idea?.title ?? ['Tu petición', 'Your request'], tasks: (idea?.tasks ?? ANY).map((t, i) => ({ ...t, id: i, open: false, state: 'wait', part: 0, posted: false })), posts: [], paused: false });
 }
 load(IDEAS[0], IDEAS[0].ask);
 
@@ -53,7 +54,7 @@ const ring = (left) => h('svg', { class: 'ring', viewBox: '0 0 36 36', 'aria-hid
 const gauge = (who) => h('div', { class: `gauge ${who}`, key: who }, ring(D.left[who]), h('div', {}, NAMES[who], h('b', {}, h('num-roll', { value: D.left[who], suffix: ' %' }))));
 
 const STATE = {
-  wait: (t) => NAMES[t.who], run: (t) => L(`${NAMES[t.who]} está en ello`, `${NAMES[t.who]} is on it`),
+  wait: (t) => NAMES[t.who], run: (t) => L(`${nameOf(t)} está en ello`, `${nameOf(t)} is on it`),
   review: (t) => L(`${NAMES[other(t.who)]} lo revisa`, `${NAMES[other(t.who)]} is reviewing`), done: (t) => L(`Visto bueno de ${NAMES[other(t.who)]}`, `Approved by ${NAMES[other(t.who)]}`),
 };
 function reassign(t) {
@@ -72,6 +73,11 @@ function taskCard(t) {
         h('span', {}, h('b', {}, pick(t.title)), h('small', {}, STATE[t.state](t))), icon(t.open ? 'up' : 'down')),
       h('div', { class: 'fold-box' }, h('div', {}, h('div', { class: 'why' }, pick(t.why), plan && h('div', {}, h('button', { type: 'button', class: 'text-btn', 'data-noswipe': true, onclick: () => reassign(t) }, icon('swap'), L(`Pasar a ${NAMES[other(t.who)]}`, `Give to ${NAMES[other(t.who)]}`))))))));
 }
+/** «Codex 1», «Codex 2»: quién es cada una cuando hay varias de la misma IA. */
+const nameOf = (t) => `${NAMES[t.who]} ${D.tasks.filter((x) => x.who === t.who && x.id <= t.id).length}`;
+const code = (text) => text.split('`').map((x, i) => (i % 2 ? h('code', {}, x) : x));
+const demoBoard = () => D.phase === 'work' && h('section', { class: 'tablon', key: 'board', 'aria-label': L('Tablón', 'Board') }, h('b', {}, L('Tablón', 'Board')),
+  D.posts.length ? D.posts.slice(-2).map((t) => h('p', { class: t.who, key: `p${t.id}` }, h('b', {}, nameOf(t)), ' ', code(pick(t.post)))) : h('p', { key: 'none' }, L('Aquí se avisan mientras trabajan.', 'They talk here while they work.')));
 const CHIP = { plan: ['Espera tu visto bueno', 'Waiting for you'], work: ['Trabajando', 'Working'], pause: ['En pausa', 'Paused'], ready: ['Listo para revisar', 'Ready to review'] };
 function demoBody() {
   if (D.phase === 'ask' || D.phase === 'done') return [h('div', { class: 'empty', key: `e${D.phase}` },
@@ -82,9 +88,11 @@ function demoBody() {
   const said = h('p', { class: 'said', key: 'said' }, Array.isArray(D.said) ? pick(D.said) : D.said);
   if (D.phase === 'think') return [said, h('div', { class: 'sk', key: 's0', style: { height: '26px', width: '52%' } }), ...[86, 86, 86].map((w, i) => h('div', { class: 'sk', key: `s${i + 1}`, style: { height: '56px', width: `${w}%`, 'margin-left': i % 2 ? 'auto' : '0' } }))];
   const chip = D.phase === 'work' && D.paused ? 'pause' : D.phase;
-  return [said, h('div', { class: 'top', key: 'top' }, h('h3', {}, pick(D.title)), h('span', { class: `chip ${chip}` }, pick(CHIP[chip]))),
-    h('div', { class: 'segs', key: 'segs', role: 'progressbar', 'aria-label': L('Tareas hechas', 'Tasks done'), 'aria-valuemin': 0, 'aria-valuemax': D.tasks.length, 'aria-valuenow': D.phase === 'ready' ? D.tasks.length : D.at },
-      D.tasks.map((t, i) => h('i', { class: t.who, key: `g${t.id}`, style: { '--v': t.state === 'done' ? 1 : D.phase === 'work' && i === D.at ? D.part : 0 } }))),
+  // Mientras trabajan, el sitio de la petición es para ver el tablón y todas las tareas.
+  return [D.phase !== 'work' && said, h('div', { class: 'top', key: 'top' }, h('h3', {}, pick(D.title)), h('span', { class: `chip ${chip}` }, pick(CHIP[chip]))),
+    h('div', { class: 'segs', key: 'segs', role: 'progressbar', 'aria-label': L('Tareas hechas', 'Tasks done'), 'aria-valuemin': 0, 'aria-valuemax': D.tasks.length, 'aria-valuenow': D.tasks.filter((t) => t.state === 'done').length },
+      D.tasks.map((t) => h('i', { class: t.who, key: `g${t.id}`, style: { '--v': t.state === 'done' ? 1 : t.part } }))),
+    demoBoard(),
     h('ul', { class: `tasks ${D.phase}`, key: 'list' }, D.tasks.map(taskCard))];
 }
 function demoFoot() {
@@ -126,20 +134,23 @@ function ask(text, idea) {
 }
 function start(e) {
   const r = e.currentTarget.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, 26);
-  D.phase = 'work'; D.tasks.forEach((t) => { t.open = false; }); D.tasks[0].state = 'run'; drawDemo();
+  D.phase = 'work'; D.tasks.forEach((t) => { t.open = false; }); next(); drawDemo();
   D.timer = setInterval(tick, 80);
 }
+/** Empiezan a la vez todas las que ya no esperan a nadie. */
+function next() { for (const t of D.tasks) if (t.state === 'wait' && t.after.every((i) => D.tasks[i].state === 'done')) t.state = 'run'; }
 function tick() {
   if (D.paused || document.hidden) return;
-  const t = D.tasks[D.at];
-  D.part = Math.min(1, D.part + 0.032);
-  if (t.state === 'run' && D.part > 0.72) { t.state = 'review'; D.left[t.who] = Math.max(21, D.left[t.who] - 2 - D.at % 2); drawDemo(); }
-  if (D.part >= 1) {
-    t.state = 'done'; D.left[other(t.who)] = Math.max(21, D.left[other(t.who)] - 1); D.at++; D.part = 0;
-    if (D.at === D.tasks.length) { clearInterval(D.timer); D.phase = 'ready'; say(L('Listo para revisar', 'Ready to review')); } else D.tasks[D.at].state = 'run';
-    return drawDemo();
+  let changed = false;
+  for (const t of D.tasks.filter((x) => x.state === 'run' || x.state === 'review')) {
+    t.part = Math.min(1, t.part + 0.017 - (t.id % 3) * 0.003);
+    if (!t.posted && t.part > 0.25 + (t.id % 3) * 0.12) { t.posted = changed = true; D.posts.push(t); }
+    if (t.state === 'run' && t.part > 0.76) { t.state = 'review'; changed = true; D.left[t.who] = Math.max(21, D.left[t.who] - 2 - t.id % 2); }
+    if (t.part >= 1) { t.state = 'done'; changed = true; D.left[other(t.who)] = Math.max(21, D.left[other(t.who)] - 1); next(); }
   }
-  $('demo').querySelectorAll('.segs i')[D.at]?.style.setProperty('--v', D.part);
+  if (D.tasks.every((t) => t.state === 'done')) { clearInterval(D.timer); D.phase = 'ready'; say(L('Listo para revisar', 'Ready to review')); }
+  if (changed) return drawDemo();
+  $('demo').querySelectorAll('.segs i').forEach((el, i) => el.style.setProperty('--v', D.tasks[i].part));
 }
 function merge(x, y) { burst(x, y, 90); D.phase = 'done'; drawDemo(); say(L('Integrado', 'Merged')); }
 function confirmBox(title, text, fn) {
@@ -152,8 +163,9 @@ function confirmBox(title, text, fn) {
 const STEPS = [
   ['pedir', ['Lo pides en el chat', 'You ask in the chat'], ['Con tus palabras. Una IA lee el proyecto y propone tareas: quién hace cada una, con qué modelo y por qué.', 'In your own words. One AI reads the project and proposes tasks: who does each one, with which model and why.']],
   ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, las dos discuten quién hace qué. Puedes pasar tareas de una a otra.', 'Both debate who does what first. You can move tasks from one to the other.']],
-  ['equipo', ['Trabajan y se revisan', 'They work and review each other'], ['Varios agentes escriben a la vez, cada uno en su copia, y se hablan por un tablón. El resultado lo revisa quien no lo ha escrito, y LinkAIs te avisa si no ha habido revisión cruzada.', 'Several agents write at the same time, each in its own copy, and talk on a board. Whoever did not write the result reviews it, and LinkAIs warns you if there was no cross-review.']],
-  ['cambios', ['Decides tú', 'You decide'], ['Ves cada línea que ha cambiado. Lo integras, lo descartas o pides más. Si choca con tus propios cambios, LinkAIs te dice por qué y cómo arreglarlo.', 'You see every line that changed. Merge it, discard it or ask for more. If it clashes with your own changes, LinkAIs explains why and how to fix it.']],
+  ['equipo', ['Trabajan a la vez', 'They work at the same time'], ['Hasta cinco agentes, cada uno en su copia y con su parte. LinkAIs junta lo que hacen.', 'Up to five agents, each in its own copy with its own part. LinkAIs joins their work.']],
+  ['tablon', ['Se hablan por un tablón', 'They talk on a board'], ['Se avisan de lo que afecta a las demás y se hacen preguntas. Tú lo lees y también puedes escribir.', 'They post what affects the others and ask questions. You can read it, and write too.']],
+  ['cambios', ['Decides tú', 'You decide'], ['La IA que no ha escrito el resultado lo revisa, y tú ves cada línea que ha cambiado. Lo integras, lo descartas o pides más. Si choca con tus propios cambios, LinkAIs te dice por qué y cómo arreglarlo.', 'Whoever did not write it reviews it, and you see every line that changed. Merge it, discard it or ask for more. If it clashes with your own changes, LinkAIs explains why and how to fix it.']],
 ];
 let step = 0;
 /** En una pantalla estrecha, las capturas son las de la app en el móvil: las de ordenador no se leen. */
@@ -189,7 +201,7 @@ function drawSplit() {
   for (const [out, input] of [['oc', 'rc'], ['ox', 'rx']]) { $(out).setAttribute('value', $(input).value); $(input).parentNode.style.setProperty('--v', $(input).value); }
   const out = ['claude', 'codex'].filter((id) => !free(id));
   const text = out.length === 2 ? L('Las dos están en su tope. El trabajo se pausa y lo reanudas cuando quieras.', 'Both have reached their cap. The job pauses and you resume it whenever you like.')
-    : out.length ? L(`${NAMES[out[0]]} ha llegado al tope del 80 %. Sus tareas pasan a ${NAMES[other(out[0])]}.`, `${NAMES[out[0]]} has reached the 80% cap. Its tasks go to ${NAMES[other(out[0])]}.`) : L('Trabajan las dos: cada una revisa a la otra.', 'Both are working, and each reviews the other.');
+    : out.length ? L(`${NAMES[out[0]]} ha llegado al tope del 80 %. Sus tareas pasan a ${NAMES[other(out[0])]}.`, `${NAMES[out[0]]} has reached the 80% cap. Its tasks go to ${NAMES[other(out[0])]}.`) : L('Trabajan las dos a la vez, y cada una revisa a la otra.', 'Both work at the same time, and each reviews the other.');
   const key = out.join() + lang;
   if ($('split').dataset.now === key) return;
   $('split').dataset.now = key; $('state').textContent = text;

@@ -5,7 +5,7 @@
 # LinkAIs
 
 **Claude y Codex, en el mismo equipo.**<br>
-Una IA escribe, la otra revisa, y tu carpeta no cambia hasta que tú lo dices.
+Se reparten el trabajo, escriben a la vez y se revisan. Tu carpeta no cambia hasta que tú lo dices.
 
 [![Pruebas](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml/badge.svg)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-2bb673)](LICENSE)
@@ -54,7 +54,10 @@ Pagas Claude y pagas ChatGPT. Cada una es buena en cosas distintas, cada una se 
 </tr>
 <tr>
 <td><img src="web/img/consumo-claro.webp" alt="Cuota que queda en Claude y Codex"><br><b>Mira cuánto te queda de cada plan</b></td>
-<td><img src="web/img/equipo-oscuro.webp" alt="Cinco tareas repartidas entre Claude y Codex, en modo oscuro"><br><b>Sigue el trabajo, en claro o en oscuro</b></td>
+<td><img src="web/img/equipo-oscuro.webp" alt="Tres agentes de Claude y Codex trabajando a la vez, en modo oscuro"><br><b>Sigue al equipo, en claro o en oscuro</b></td>
+</tr>
+<tr>
+<td colspan="2"><img src="web/img/tablon-claro.webp" alt="El tablón, con mensajes de Claude 1, Codex 1 y Codex 2 sobre las funciones que comparten"><br><b>Lee lo que se dicen en el tablón, y escríbeles</b></td>
 </tr>
 <tr>
 <td colspan="2"><img src="web/img/guia-claro.webp" alt="Una tarjeta ilustrada para cada cosa que puede hacer LinkAIs"><br><b>Mira todo lo que puede hacer</b></td>

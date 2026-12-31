@@ -5,7 +5,7 @@
 # LinkAIs
 
 **Claude and Codex on the same team.**<br>
-One writes, the other reviews, and your folder does not change until you say so.
+They share out the work, write at the same time and review each other. Your folder does not change until you say so.
 
 [![Tests](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml/badge.svg)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-2bb673)](LICENSE)
@@ -54,7 +54,10 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 </tr>
 <tr>
 <td><img src="web/img/consumo-claro.webp" alt="Quota left in Claude and Codex"><br><b>See what is left of each plan</b></td>
-<td><img src="web/img/equipo-oscuro.webp" alt="Five tasks split between Claude and Codex, in dark mode"><br><b>Watch them work, light or dark</b></td>
+<td><img src="web/img/equipo-oscuro.webp" alt="Three Claude and Codex agents working at the same time, in dark mode"><br><b>Watch the team, light or dark</b></td>
+</tr>
+<tr>
+<td colspan="2"><img src="web/img/tablon-claro.webp" alt="The board, with messages from Claude 1, Codex 1 and Codex 2 about the functions they share"><br><b>Read what they say on the board, and write to them</b></td>
 </tr>
 <tr>
 <td colspan="2"><img src="web/img/guia-claro.webp" alt="An illustrated card for each thing LinkAIs can do"><br><b>See everything it can do</b></td>

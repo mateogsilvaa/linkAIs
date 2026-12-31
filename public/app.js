@@ -218,6 +218,7 @@ function boardForm() {
   }) }, input, h('button', { class: 'round small', 'aria-label': 'Publicar' }, icon('send')));
 }
 function boardView(r) {
+  if (r.status === 'proposed') return null; // el debate ya está en la conversación, y aquí taparía «Aprobar»
   const posts = r.board ?? [], live = r.status === 'running', key = `b${r.id}`, all = S.open.has(key), few = live ? 5 : 2;
   if (!posts.length && !live) return null;
   const shown = all ? posts : posts.slice(-few), more = posts.length > few;
