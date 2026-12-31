@@ -60,7 +60,8 @@ test('escriben a la vez, cada una en su copia, y se hablan por el tablón', asyn
       if (k === 'cierre') { assert.deepEqual(['ui', 'api', 'datos'].map((d) => fs.existsSync(path.join(o.cwd, d, 'a.txt'))), [true, true, true]); return put(o, 'ui/fin.txt', 'x'); }
       await meet();
       const say = rpc(o);
-      if (k === 'ui') { const a = say('leer_tablon', { esperar: 20 }); seen.answer = await a; }
+      // Otra puede terminar antes y dejar su aviso primero: se lee hasta que llega el mensaje.
+      if (k === 'ui') for (let i = 0, a = ''; i < 4 && !/La ruta es/.test(a); i++) seen.answer = a += await say('leer_tablon', { esperar: 20 });
       if (k === 'api') { await new Promise((r) => setTimeout(r, 300)); await say('escribir_tablon', { mensaje: 'La ruta es /datos' }); }
       put(o, `${k}/a.txt`, k);
     } });
