@@ -9,7 +9,8 @@ const INSTALLED = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Ta
 const run = (file, args) => new Promise((resolve) => {
   execFile(file, args, { windowsHide: true, timeout: 20_000, encoding: 'utf8' }, (e, out, err) => resolve({ ok: !e, missing: e?.code === 'ENOENT', out: out ?? '', err: err ?? '' }));
 });
-const tailscale = (args) => run(fs.existsSync(INSTALLED) ? INSTALLED : 'tailscale', args);
+const MAC = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
+const tailscale = (args) => run([INSTALLED, MAC].find((p) => fs.existsSync(p)) ?? 'tailscale', args);
 const registry = (args) => run('reg', args);
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const hash = (s) => createHash('sha256').update(s).digest('hex');

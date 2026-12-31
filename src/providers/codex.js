@@ -7,7 +7,7 @@ import { codexConfig } from '../connections.js';
 
 const envOf = (account) => (account?.home ? { CODEX_HOME: account.home } : {});
 /** El ejecutable, para abrirlo en una ventana aparte. */
-const bin = () => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'codex.exe')).find((p) => fs.existsSync(p));
+const bin = () => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, process.platform === 'win32' ? 'codex.exe' : 'codex')).find((p) => fs.existsSync(p));
 
 const rpc = (method, params = {}, account) => ask('codex', ['app-server'], {
   env: envOf(account),

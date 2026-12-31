@@ -10,8 +10,10 @@ import { claudeConfig } from '../connections.js';
 // El de este proyecto o, en la versión descargada, el Claude Code que ya tengas instalado.
 const PKG = 'node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 function bin() {
-  const places = [path.join(path.dirname(fileURLToPath(import.meta.url)), '../..', PKG), path.join(os.homedir(), '.local/bin/claude.exe'),
-    ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).flatMap((d) => [path.join(d, 'claude.exe'), path.join(d, PKG)])];
+  // En Mac y Linux el programa se llama `claude`, sin extensión.
+  const names = process.platform === 'win32' ? ['claude.exe'] : ['claude'];
+  const places = [path.join(path.dirname(fileURLToPath(import.meta.url)), '../..', PKG), ...names.map((n) => path.join(os.homedir(), '.local/bin', n)),
+    ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).flatMap((d) => [...names.map((n) => path.join(d, n)), path.join(d, PKG)])];
   const found = places.find((p) => fs.existsSync(p));
   if (!found) throw new Error('No encuentro Claude Code. Instálalo, inicia sesión y vuelve a abrir LinkAIs.');
   return found;

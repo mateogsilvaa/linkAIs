@@ -305,3 +305,10 @@ test('la IA local solo ve archivos citados dentro del proyecto', (t) => {
   assert.deepEqual(citedFiles(path.join(d, 'p'), 'Lee `src/a.js`, ../fuera.txt, .env.local y no-existe.js').map((f) => f.name), ['src/a.js']);
 });
 });
+
+test('una dirección rara no tira el motor', async (t) => {
+  const x = await setup(t);
+  const get = (path) => new Promise((ok, no) => http.get({ host: 'localhost', port: x.app.server.address().port, path }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no));
+  for (const path of ['//', '//[', '/%', '/api/%2e%2e']) assert.ok((await get(path)) < 500, path);
+  assert.equal(await get('/api/app'), 200);
+});

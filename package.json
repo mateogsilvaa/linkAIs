@@ -25,9 +25,13 @@
     "test": "node --test \"test/*.test.js\"",
     "app:build": "node app/build.mjs",
     "app:zip": "node app/zip.mjs",
-    "claude:login": "claude auth login"
+    "claude:login": "claude auth login",
+    "cli": "node src/cli.js"
   },
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.358"
+  },
+  "bin": {
+    "linkais": "src/cli.js"
   }
 }

@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { agentEnv } from './config.js';
 
@@ -10,8 +11,27 @@ export const MAIN = 'main';
 export const PAID = ['claude', 'codex'];
 const NAMES = { claude: 'Claude', codex: 'Codex' };
 
+const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+/** Lo que se ejecuta en la terminal de Mac o Linux. Al acabar deja una marca, para saber que has terminado. */
+export const loginScript = ({ cmd, args, env }, done) => ['#!/bin/sh', 'unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY',
+  ...Object.entries(env ?? {}).map(([k, v]) => `export ${k}=${quote(v)}`), [cmd, ...args].map(quote).join(' '), `: > ${quote(done)}`, ''].join('\n');
+const TERMINALS = [['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'], ['xterm', '-e']];
+async function openUnix(login) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linkais-'));
+  const file = path.join(dir, 'entrar.command'), done = path.join(dir, 'hecho');
+  fs.writeFileSync(file, loginScript(login, done), { mode: 0o700 });
+  const start = ([cmd, ...args]) => new Promise((ok) => {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => ok(false)); child.on('spawn', () => { child.unref(); ok(true); });
+  });
+  let opened = false;
+  for (const t of process.platform === 'darwin' ? [['open', '-a', 'Terminal']] : TERMINALS) if ((opened = await start([...t, file]))) break;
+  for (const end = Date.now() + 10 * 60_000; opened && Date.now() < end && !fs.existsSync(done);) await new Promise((r) => setTimeout(r, 1000));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 /** Abre una ventana con el inicio de sesión oficial y espera a que se cierre. */
-const openLogin = (title, { cmd, args, env }) => new Promise((ok) => {
+const openLogin = (title, { cmd, args, env }) => process.platform !== 'win32' ? openUnix({ cmd, args, env }) : new Promise((ok) => {
   const q = (s) => `"${s}"`;
   const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start ${q(title)} /wait ${q(cmd)} ${args.join(' ')}"`],
     { env: { ...agentEnv(), ...env }, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' });

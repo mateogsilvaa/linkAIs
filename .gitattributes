@@ -3,3 +3,6 @@
 *.ps1 text eol=crlf
 *.png binary
 *.woff2 binary
+
+# Los scripts de Mac y Linux no pueden llevar saltos de Windows.
+*.sh text eol=lf

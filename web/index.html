@@ -55,11 +55,11 @@
       <h1 data-en="Claude and Codex, on the same team">Claude y Codex, en el mismo equipo</h1>
       <p data-en="Ask for something big. Several AIs share it out, work at the same time and review each other. Your folder does not change until you say so. It works with the subscriptions you already have.">Pide algo grande. Varias IAs se lo reparten, trabajan a la vez y se revisan entre ellas. Tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
       <div class="btns">
-        <a class="btn big get" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a>
+        <a class="btn big get" href="#instalar" data-en="Install it">Instalarla</a>
         <button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button>
         <a class="btn big quiet" href="https://github.com/mateogsilvaa/linkAIs" data-en="Read the code">Ver el código</a>
       </div>
-      <p class="fine" data-en="Free and open source, for Windows 10 and 11.">Gratis y de código abierto, para Windows 10 y 11.</p>
+      <p class="fine" data-en="Free and open source, for Windows, Mac and Linux.">Gratis y de código abierto, para Windows, Mac y Linux.</p>
     </div>
     <div class="try">
       <div id="demo" class="glass" role="group" aria-label="Demostración de LinkAIs" data-en-label="LinkAIs demo"></div>
@@ -185,7 +185,7 @@
         <div><dt data-en="It only listens on your computer">Solo escucha en tu ordenador</dt><dd data-en="It rejects requests from other websites. Phone access is off until you turn it on, and it goes through your private network.">Rechaza peticiones de otras webs. El acceso desde el móvil está apagado hasta que lo activas, y va por tu red privada.</dd></div>
         <div><dt data-en="There is no LinkAIs server">No hay ningún servidor de LinkAIs</dt><dd data-en="No account and no analytics. Your code goes to Anthropic and OpenAI, just as when you use Claude or Codex, and you choose which of them sees each project.">Ni cuenta ni analíticas. Tu código va a Anthropic y a OpenAI, igual que al usar Claude o Codex, y eliges cuál ve cada proyecto.</dd></div>
         <div><dt data-en="It never asks for your password">No te pide la contraseña</dt><dd data-en="You sign in to the official Claude and Codex programs. LinkAIs only runs them.">Inicias sesión en los programas oficiales de Claude y Codex. LinkAIs solo los ejecuta.</dd></div>
-        <div><dt data-en="It is easy to remove">Se quita en un minuto</dt><dd data-en="Delete the linkAIs folder and <code>.aiplatform</code> in your user folder. It installs no services and starts with Windows only if you ask it to.">Borra la carpeta linkAIs y <code>.aiplatform</code>, en tu carpeta de usuario. No instala servicios y solo arranca con Windows si se lo pides.</dd></div>
+        <div><dt data-en="It is easy to remove">Se quita en un minuto</dt><dd data-en="Uninstall it like any other program and, if you also want your history gone, delete <code>.aiplatform</code> in your user folder. It installs no services and starts with Windows only if you ask it to.">Desinstálala como cualquier programa y, si quieres borrar también tu historial, borra <code>.aiplatform</code>, en tu carpeta de usuario. No instala servicios y solo arranca con Windows si se lo pides.</dd></div>
       </dl>
       <aside>
         <h3 data-en="The risk that does exist">El riesgo que sí existe</h3>
@@ -198,10 +198,15 @@
   <section id="instalar" class="wrap">
     <div class="glass install">
       <div>
-        <h2 data-en="Download it and open it">Descárgala y ábrela</h2>
-        <p data-en="Extract the whole ZIP and open <code>LinkAIs.exe</code>. It brings its own Node. You need git, Claude Code and Codex CLI installed, with your sessions open.">Extrae todo el ZIP y abre <code>LinkAIs.exe</code>. Ya trae Node. Necesitas git, Claude Code y Codex CLI instalados, con tus sesiones iniciadas.</p>
-        <p data-en="It is not signed, so Windows or your antivirus may warn you. If you would rather not run it, start LinkAIs from the code.">No está firmado, así que Windows o tu antivirus pueden avisarte. Si prefieres no ejecutarlo, arranca LinkAIs desde el código.</p>
-        <div class="btns"><a class="btn big get" href="descargas/LinkAIs-windows.zip" download data-en="Download for Windows">Descargar para Windows</a><button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button></div>
+        <h2 data-en="Install it with one line">Instálala con una línea</h2>
+        <p data-en="Paste it and press Enter. It needs no administrator rights. You also need git, Claude Code and Codex CLI, with your sessions open.">Pégala y pulsa Intro. No pide permisos de administrador. Necesitas además git, Claude Code y Codex CLI, con tus sesiones iniciadas.</p>
+        <h3>Windows · PowerShell</h3>
+        <button class="line" type="button"><code>irm https://mateogsilvaa.github.io/linkAIs/instalar.ps1 | iex</code></button>
+        <h3>Mac y Linux · Terminal</h3>
+        <button class="line" type="button"><code>curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh</code></button>
+        <p data-en="On Mac and Linux it opens as an app in your browser. Everywhere, typing <code>linkais</code> opens it in the terminal.">En Mac y Linux se abre como una app en tu navegador. En los tres, escribir <code>linkais</code> la abre en la terminal.</p>
+        <p data-en="Prefer to download it? The Windows installer is not signed, so Windows may warn you when you open it.">¿Prefieres descargarlo? El instalador de Windows no está firmado, así que Windows puede avisarte al abrirlo.</p>
+        <div class="btns"><a class="btn big get" href="descargas/LinkAIs-instalar.exe" download data-en="Windows installer">Instalador de Windows</a><a class="btn big quiet" href="descargas/LinkAIs-windows.zip" download data-en="ZIP, no install">ZIP sin instalar</a><button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button></div>
       </div>
       <div class="dev">
         <h3 data-en="Or from the code">O desde el código</h3>

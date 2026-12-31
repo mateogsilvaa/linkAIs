@@ -318,6 +318,10 @@ $('copy').onclick = async () => {
   const r = $('copy').getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 22);
   drawCopy('check'); say(L('Copiado', 'Copied')); clearTimeout(copied); copied = setTimeout(() => drawCopy('open'), 2000);
 };
+for (const line of document.querySelectorAll('.line')) line.onclick = async () => {
+  try { await navigator.clipboard.writeText(line.textContent); } catch { return getSelection().selectAllChildren(line); }
+  line.classList.add('ok'); say(L('Copiado', 'Copied')); setTimeout(() => line.classList.remove('ok'), 1400);
+};
 addEventListener('pointermove', (e) => {
   const b = e.target.closest?.('.btn'); if (!b) return;
   const r = b.getBoundingClientRect(); b.style.setProperty('--mx', `${e.clientX - r.left}px`); b.style.setProperty('--my', `${e.clientY - r.top}px`);

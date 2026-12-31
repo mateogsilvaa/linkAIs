@@ -9,6 +9,7 @@ They share out the work, write at the same time and review each other. Your fold
 
 [![Tests](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml/badge.svg)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-2bb673)](LICENSE)
+![Mac · Linux](https://img.shields.io/badge/Mac%20%C2%B7%20Linux-terminal%20%2B%20web-4d7cff)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4d7cff)
 ![Node 24+](https://img.shields.io/badge/Node-24%2B-ec5a34)
 
@@ -40,6 +41,7 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 - 🔌 **Your connectors.** The MCP servers you have in Claude Code and Codex are already there. For a new one, paste its address or command.
 - 🔀 **Merging that explains itself.** If a job clashes with your own changes, LinkAIs says why, and one button asks the AIs to join both versions. You can also just write "merge it" in the chat.
 - 👋 **It shows you how.** One illustrated screen has everything LinkAIs can do, what is already connected, and the button for the rest.
+- 🐣 **A pet.** After 5 hours of use an egg shows up, and out comes one of seven creatures. Name it and it wanders around the screen.
 - 📎 **Attach files.** Photos, documents, data or a ZIP, from the PC or the phone. Click, drop or paste. Every AI on the job can open them.
 - 🎙️ **Talk instead of typing.** On the PC and on the phone. Your voice becomes text on your own computer and is never sent out.
 - 📱 **Follow it from your phone.** Your PC is the server. Messages you write while it is off are sent when it comes back.
@@ -66,7 +68,27 @@ You pay for Claude and for ChatGPT. Each one is good at different things, each o
 
 ## Install
 
-You need Windows 10 or 11, [Node 24+](https://nodejs.org), [git](https://git-scm.com), and the [Codex CLI](https://github.com/openai/codex) with your session open.
+**Windows** (PowerShell):
+
+```powershell
+irm https://mateogsilvaa.github.io/linkAIs/instalar.ps1 | iex
+```
+
+**Mac and Linux** (Terminal):
+
+```sh
+curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh
+```
+
+You also need [git](https://git-scm.com), [Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex) with your session open. No administrator rights needed. On Mac and Linux it opens as an app in your browser.
+
+### In the terminal
+
+Type `linkais` in your project folder. Ask for things, approve the plan, watch the AIs and their board, review the changes and merge. `/ayuda` lists every command (the app is in Spanish for now). Same engine: what you do there shows in the app and on your phone.
+
+### From the code
+
+You need [Node 24+](https://nodejs.org).
 
 ```powershell
 git clone https://github.com/mateogsilvaa/linkAIs.git
@@ -187,7 +209,7 @@ Letting AIs loose on your code deserves a straight answer.
 
 | | |
 |---|---|
-| **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. It is not signed, so Windows or your antivirus may warn you. |
+| **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. The installer is not signed, so Windows or your antivirus may warn you. |
 | **Dependencies** | One: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. If you turn on dictation, it also downloads whisper.cpp from GitHub and its model from Hugging Face. |
 | **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
 | **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. Local AIs and dictation send nothing out. |

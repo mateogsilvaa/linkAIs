@@ -18,6 +18,7 @@ import { createVoice, MAX_SECONDS } from './voice.js';
 import { discover, publicView, addConnection } from './connections.js';
 import { createRemote, COOKIE } from './remote.js';
 import { createAccounts, PAID } from './accounts.js';
+import { createPet } from './pet.js';
 import { fingerprint, loads, supervise, watch, RESTART } from './update.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +65,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   const db = openDb(path.join(home, 'aiplatform.db'));
   for (const p of db.all('SELECT path, gitdir FROM projects WHERE gitdir IS NOT NULL')) useApart(p.path, p.gitdir);
   const clients = new Map(); // respuesta abierta -> móvil, o null si es este ordenador
+  const pet = createPet(db);
   const emit = (e) => { for (const c of clients.keys()) c.write(`data: ${JSON.stringify(e)}\n\n`); };
   const accounts = createAccounts({ db, providers, home, ...(login ? { login } : {}), onChange: (a) => { quota.forget(a); emit({ type: 'accounts' }); } });
   const quota = createQuota({ db, providers, accounts });
@@ -173,8 +175,9 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       const state = p && !p.archived ? 'added' : !isDir(dir) ? (fs.existsSync(dir) ? 'invalid' : 'new') : (await isRepoRoot(dir)) ? 'repo' : fs.readdirSync(dir).length ? 'nogit' : 'new';
       return { state, dirs };
     },
-    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: db.kv('tour') === TOUR }),
+    'GET /api/app': () => ({ app: 'LinkAIs', api: 2, tour: db.kv('tour') === TOUR, screens: clients.size }),
     'POST /api/tour': () => { db.setKv('tour', TOUR); return {}; },
+    'POST /api/pet': (_, b) => pet.beat(b),
     'GET /api/remote': () => phones(),
     'POST /api/remote/on': async () => ({ ...await remote.enable(), ...await phones() }),
     'POST /api/remote/off': async () => { await remote.disable(); return phones(); },
@@ -316,7 +319,8 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     if (!req.headers.host || !hosts.includes(req.headers.host) || req.headers['tailscale-funnel-request']) return fail(403, 'Host no permitido');
     if (req.headers.origin && !hosts.some((h) => req.headers.origin === `${away ? 'https' : 'http'}://${h}`)) return fail(403, 'Origen no permitido');
     if (req.headers['sec-fetch-site'] === 'cross-site' && req.url.startsWith('/api/')) return fail(403, 'Origen no permitido');
-    const url = new URL(req.url, 'http://localhost');
+    const url = URL.parse(req.url, 'http://localhost');
+    if (!url) return fail(400, 'La petición no se entiende.');
     const phone = away ? remote.device(req.headers.cookie) : null;
     if (away && url.pathname.startsWith('/api/')) {
       if (url.pathname === '/api/app') return reply(200, JSON.stringify({ app: 'LinkAIs', api: 2, tour: true, paired: !!phone }));
@@ -352,7 +356,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     }
     if (!url.pathname.startsWith('/api/')) {
       const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.basename(url.pathname));
-      if (req.method !== 'GET' || !fs.existsSync(file)) return fail(404, 'No existe');
+      if (req.method !== 'GET' || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return fail(404, 'No existe');
       // La página lleva su versión para saber cuándo hay otra.
       if (path.basename(file) === 'index.html') return reply(200, fs.readFileSync(file, 'utf8').replace('<html ', `<html data-v="${version()}" `), TYPES['.html']);
       return reply(200, fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
@@ -378,13 +382,19 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
   };
   // Tailscale y el navegador reutilizan conexiones: con los 5 s de serie, un mensaje podía salir por una que se acababa de cerrar.
   const patient = (s) => Object.assign(s, { keepAliveTimeout: 120_000 });
-  const server = patient(http.createServer(handler(false)));
+  // Ninguna petición, por rara que sea, puede tirar el motor.
+  const guard = (handle) => (req, res) => handle(req, res).catch((e) => {
+    console.error(e);
+    if (res.headersSent) return res.destroy();
+    res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: 'Algo ha fallado.' }));
+  });
+  const server = patient(http.createServer(guard(handler(false))));
   // Otra puerta, solo para lo que llega del móvil: así nada de fuera puede pasar por este ordenador.
   const far = (() => {
     let s = null, port;
     return {
       open: () => port ??= new Promise((ok, no) => {
-        s = patient(http.createServer(handler(true)));
+        s = patient(http.createServer(guard(handler(true))));
         s.once('error', (e) => { port = undefined; no(new Error(e.code === 'EADDRINUSE' ? `Otro programa está usando el puerto ${remotePort}.` : e.message)); });
         s.listen(remotePort, '127.0.0.1', () => ok(s.address().port));
       }),

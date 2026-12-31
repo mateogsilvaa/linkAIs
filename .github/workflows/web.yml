@@ -1,16 +1,22 @@
-# Publica web/ en GitHub Pages. Antes hay que elegir "GitHub Actions" en Settings > Pages.
+# Publica web/ en GitHub Pages, con el instalador recién compilado. Antes hay que elegir "GitHub Actions" en Settings > Pages.
+# Con el repositorio privado no publica solo: hay que lanzarlo a mano.
 name: Web
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push: { branches: [main] }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages }
 jobs:
   download:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - name: Inno Setup, si la máquina no lo trae
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - run: npm run app:build
       - run: npm run app:zip
       - uses: actions/upload-artifact@v4

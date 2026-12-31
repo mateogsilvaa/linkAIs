@@ -22,6 +22,7 @@ const ART = {
   team: () => i('checks', i('job on', i('spin'), 'Codex 1'), i('job on', i('spin'), 'Codex 2'), i('job on', i('spin'), 'Claude 1')),
   goal: () => i('loop', h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, h('circle', { cx: 60, cy: 60, r: 46 }), h('circle', { cx: 60, cy: 60, r: 46, class: 'go' })), i('orb me', icon('check'))),
   more: () => i('talk', i('job', icon('check'), 'Reservas'), i('mine', 'Y añade un mapa'), i('job on', i('spin'), 'Mapa')),
+  term: () => i('talk', i('mine', 'linkais'), i('yours codex', i(''), i(''))),
   quota: () => i('bars', i('claude', i('')), i('codex', i(''))),
 };
 const art = (id) => h('span', { class: `g-art a-${id}`, 'aria-hidden': 'true' }, ART[id]());
@@ -61,6 +62,9 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         steps('¿Ya lo usas en Claude Code o en Codex? Entonces LinkAIs ya lo ve: actívalo en los Ajustes del proyecto.', '¿Es nuevo? Busca «MCP» en la web de ese servicio y copia lo que te den: una dirección, un comando o un bloque de texto.', 'Pulsa «Añadir conector», pégalo tal cual y listo.'),
         h('p', { class: 'mute' }, 'El plan te dice qué tarea usará cada conector antes de que lo apruebes.'),
         h('div', { class: 'btns' }, !AWAY && btn('Añadir conector', 'plus', act.connector), S.id && btn('Ver los que tengo', 'link', act.links, 'quiet'))]],
+      ['term', 'open', 'En la terminal', 'Lo mismo, escribiendo «linkais»', optional, () => [
+        steps('Abre una terminal en la carpeta de tu proyecto.', 'Escribe «linkais» y pide lo que quieras.', 'Aprueba el plan con /aprobar. /ayuda enseña el resto.'),
+        h('p', { class: 'mute' }, 'Es el mismo motor: lo que hagas allí lo ves aquí y en el móvil. Lo tienes con el instalador; desde el código es «npm run cli».')]],
       ['phone', 'phone', 'Tu móvil', 'Sigue los trabajos desde cualquier sitio', AWAY ? ['ok', 'Conectado'] : phone ? ['ok', phone === 1 ? '1 móvil' : `${phone} móviles`] : optional, () => [
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
     ]], ['Que trabajen solas', [

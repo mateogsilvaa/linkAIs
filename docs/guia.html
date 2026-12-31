@@ -32,12 +32,12 @@ table{border-collapse:collapse;width:100%}td{padding:2.7mm 0;border-top:.25mm so
   <div class="top"><img src="../public/icon.svg" alt=""><h1><b>Link</b>AIs</h1></div>
   <p class="lead">Claude y Codex, en el mismo equipo. Se reparten el trabajo, escriben a la vez y se revisan. Tu carpeta no cambia hasta que tú lo dices.</p>
   <img class="s" src="../web/img/equipo-claro.webp" alt="Un trabajo repartido entre Claude y Codex">
-  <div class="foot"><span>Qué es, para qué sirve y cómo se instala</span><span>Para Windows 10 y 11</span></div>
+  <div class="foot"><span>Qué es, para qué sirve y cómo se instala</span><span>Para Windows, Mac y Linux</span></div>
 </section>
 
 <section class="p">
   <h2>Qué es LinkAIs</h2>
-  <p class="lead">Un programa para Windows que pone a trabajar juntas a dos IAs, Claude (de Anthropic) y Codex (de OpenAI), en tus proyectos de programación.</p>
+  <p class="lead">Un programa que pone a trabajar juntas a dos IAs, Claude (de Anthropic) y Codex (de OpenAI), en tus proyectos de programación.</p>
   <p style="margin-top:4mm">Tú escribes lo que quieres con tus palabras. LinkAIs propone un plan, reparte las tareas entre las dos y te enseña el resultado antes de tocar nada. Usa las suscripciones que ya pagas: LinkAIs es gratis y no necesita claves de API.</p>
   <h2 style="font-size:20pt;margin-top:10mm">Para qué sirve</h2>
   <div class="g2">
@@ -87,14 +87,14 @@ table{border-collapse:collapse;width:100%}td{padding:2.7mm 0;border-top:.25mm so
   <h2>Cómo se instala</h2>
   <p>Se hace una vez. Los comandos se pegan en <b>PowerShell</b>, que está en el menú Inicio.</p>
   <ol class="i" style="margin-top:6mm">
-    <li><h3>Extrae el ZIP</h3><p>Clic derecho, «Extraer todo», en una carpeta tuya. No lo abras desde dentro del ZIP.</p></li>
     <li><h3>Instala git</h3><p>Guarda el historial de los cambios.</p><code class="cmd">winget install --id Git.Git -e --source winget</code></li>
     <li><h3>Instala Claude Code</h3><p>Necesita un plan de pago de Claude (Pro o superior).</p><code class="cmd">irm https://claude.ai/install.ps1 | iex</code></li>
     <li><h3>Instala Codex</h3><p>Entra en ChatGPT Plus y en los planes superiores. Usa este instalador y no el de npm, porque LinkAIs no encuentra ese.</p><code class="cmd">powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></li>
     <li><h3>Inicia sesión en los dos</h3><p>Cierra PowerShell y ábrelo otra vez. Escribe <code>claude</code> y sigue los pasos del navegador. Después haz lo mismo con <code>codex</code> y elige entrar con ChatGPT.</p></li>
-    <li><h3>Abre LinkAIs.exe</h3><p>Un tutorial corto te enseña el resto. En la pantalla Consumo verás si ha encontrado tus dos cuentas.</p></li>
+    <li><h3>Instala LinkAIs</h3><p>No pide permisos de administrador. En Mac o Linux, en la Terminal: <code>curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh</code></p><code class="cmd">irm https://mateogsilvaa.github.io/linkAIs/instalar.ps1 | iex</code></li>
+    <li><h3>Ábrela</h3><p>Está en el menú Inicio, y también puedes escribir <code>linkais</code> en una terminal. Un tutorial corto te enseña el resto. En la pantalla Consumo verás si ha encontrado tus dos cuentas.</p></li>
   </ol>
-  <div class="note"><h3>Si Windows o el antivirus avisan</h3><p>Es posible: el programa no está firmado, porque la firma se paga. No desactives el antivirus. Puedes abrir <b>«Abrir en el navegador.cmd»</b>, que está en la misma carpeta: es lo mismo en tu navegador, sin usar LinkAIs.exe. Instálalo solo si te fías de quien te lo ha pasado.</p></div>
+  <div class="note"><h3>Si Windows o el antivirus avisan</h3><p>El programa no está firmado, porque la firma se paga. Con el comando de arriba Windows no suele avisar; si descargas el instalador a mano, puede que sí. No desactives el antivirus, e instálalo solo si te fías de quien te lo ha pasado.</p></div>
   <div class="foot"><span>LinkAIs</span><span>5</span></div>
 </section>
 

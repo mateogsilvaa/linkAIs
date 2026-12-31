@@ -89,7 +89,7 @@ test('voz: descarga comprobada, transcripción y nada guardado', async (t) => {
   v.install(); await v.settled(); assert.match(v.status().error, /no es el esperado/); assert.equal(v.status().state, 'missing'); assert.deepEqual(fs.readdirSync(home), []);
   files[1].sha = sha(model); v.install(); await v.settled(); assert.equal(v.status().state, 'ready');
   assert.deepEqual(fs.readdirSync(path.join(home, 'voz')).sort(), ['ggml-cpu-x64.dll', 'modelo.bin', 'whisper-cli.exe', 'whisper.dll']);
-  assert.equal(await v.transcribe(wav(2), { words: ['gtamarin'] }), 'Hola, equipo.'); assert.match(ran.at(-1).args.join(' '), /gtamarin/);
+  assert.equal(await v.transcribe(wav(2), { words: ['mitienda'] }), 'Hola, equipo.'); assert.match(ran.at(-1).args.join(' '), /mitienda/);
   said = ' T'; assert.equal(await v.transcribe(wav(2)), ''); assert.equal(await v.transcribe(wav(0.2)), '');
   await assert.rejects(v.transcribe(Buffer.from('nada'))); assert.throws(() => seconds(Buffer.alloc(100)), /No entiendo/);
   assert.deepEqual(fs.readdirSync(home), ['voz']);

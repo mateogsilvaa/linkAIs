@@ -1,6 +1,7 @@
 import { h, morph, morphKids, md } from './dom.js';
 import { num, SUN, MOON } from './icons.js';
 import { Spring, flip, slide, elastic, swipe, swipeState, dragged, holdHandlers, particles, lens, themeWipe, SOFT, reduced } from './motion.js';
+import { setupPet } from './pet.js';
 import { createPhone, AWAY } from './phone.js';
 import { createTalk } from './talk.js';
 import { createClips, sentFiles } from './clips.js';
@@ -667,7 +668,7 @@ function renderSettings() {
     h('section', { class: 'panel', key: 'app' }, h('h2', {}, 'La plataforma'),
       h('div', { class: 'field' }, h('span', {}, 'Tema'), segmented('Tema', [['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Sistema']], theme, (v) => setTheme(v, last.x || undefined, last.y || undefined))),
       !AWAY && h('div', { class: 'btns', key: 'tour', style: { 'margin-top': '16px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: showTour }, icon('play'), h('span', {}, 'Ver el tutorial')), h('button', { type: 'button', class: 'btn quiet', onclick: () => help.show() }, icon('help'), h('span', {}, 'Qué puedes hacer'))),
-      !AWAY && sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en Windows', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
+      !AWAY && sw('notify', store.get('notify', false) && window.Notification?.permission === 'granted', 'Avisarme en este ordenador', 'Cuando un trabajo termine, se pause o espere tu visto bueno y no estés mirando.', async (e) => {
         const el = e.target;
         if (el.checked && await Notification.requestPermission() !== 'granted') { el.checked = false; toast('El navegador no permite los avisos de esta página.', { bad: true }); }
         store.set('notify', el.checked);
@@ -849,6 +850,8 @@ function palette() {
     ...(S.id ? TABS.map(([t, l]) => ({ t: l, s: 'Ir a', i: t, f: () => go({ tab: t }) })) : []),
     ...(S.data?.runs ?? []).map((r) => ({ t: r.title, s: `Trabajo, ${RUN[r.status].toLowerCase()}`, i: 'jobs', f: () => { S.open.add(`j${r.id}`); go({ tab: 'jobs' }); setTimeout(() => document.querySelector(`[data-key="j${r.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); } })),
     { t: 'Añadir proyecto', s: 'Acción', i: 'plus', f: newDialog },
+    ...(pet.has() ? [{ t: pet.hidden() ? 'Enseñar la mascota' : 'Esconder la mascota', s: 'Acción', i: 'spark', f: pet.toggle }] : []),
+    ...(pet.born() ? [{ t: 'Cambiar el nombre de la mascota', s: 'Acción', i: 'spark', f: pet.rename }] : []),
     { t: 'Conectar LM Studio u Ollama', s: 'Acción', i: 'local', f: talk.openLocal }, { t: 'Hablar por voz', s: 'Acción', i: 'mic', f: talk.openVoice },
     ...(AWAY ? [] : [{ t: 'Conectar el móvil', s: 'Acción', i: 'phone', f: phone.open }, { t: 'Añadir conector', s: 'Acción', i: 'link', f: newConnector }, { t: 'Ver el tutorial', s: 'Acción', i: 'play', f: showTour }]),
     ...(S.id ? [{ t: 'Aprobar todo solo', s: autoOn() ? 'Quitar' : 'Activar', i: 'check', f: () => setTimeout(autoDialog, 170) }, { t: 'No parar hasta el objetivo', s: 'Acción', i: 'refresh', f: () => setTimeout(goalDialog, 170) }] : []),
@@ -977,7 +980,24 @@ if (AWAY || matchMedia('(pointer:coarse)').matches) {
   fit(); addEventListener('resize', fit); vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit);
 }
 
+/* A veces la app instalada o la ventana abren ampliadas, con las letras enormes. Se corrige sola. */
+{
+  const meta = document.querySelector('meta[name=viewport]'), plain = meta.content;
+  // Instalada en el móvil no hay barra con la que deshacer una ampliación: se impide.
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) meta.content = `${plain}, maximum-scale=1, user-scalable=no`;
+  const check = () => {
+    if (document.hidden) return;
+    const vv = window.visualViewport;
+    if (vv && vv.scale > 1.2 && !document.activeElement?.matches('input,textarea,select')) { const was = meta.content; meta.content = `${plain}, maximum-scale=1`; requestAnimationFrame(() => { meta.content = was; }); }
+    // La ventana de Windows compara este ancho con el suyo.
+    window.ipc?.postMessage(`width:${innerWidth}`);
+  };
+  for (const t of [300, 1500, 4000]) setTimeout(check, t);
+  addEventListener('pageshow', check); addEventListener('focus', check); document.addEventListener('visibilitychange', () => setTimeout(check, 300));
+}
+
 /* Arranque */
+const pet = setupPet({ api, toast });
 buildDock();
 $('brand').onclick = (e) => { e.preventDefault(); go({ tab: 'chat' }); };
 $('menu').onclick = () => drawer(!document.body.classList.contains('drawer'));

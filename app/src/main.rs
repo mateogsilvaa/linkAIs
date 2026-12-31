@@ -188,6 +188,7 @@ fn main() {
 
     let to_loop = event_loop.create_proxy();
     let log = home.join("app.log");
+
     let mut mine = false;
     match probe(port) {
         Found::Ours => {
@@ -230,6 +231,7 @@ fn main() {
     }
 
     let mut busy = false;
+    let mut fixes = 0;
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -243,6 +245,24 @@ fn main() {
             Event::UserEvent(Msg::Page(m)) => match m.as_str() {
                 "theme:dark" => window.set_theme(Some(Theme::Dark)),
                 "theme:light" => window.set_theme(Some(Theme::Light)),
+                m if m.starts_with("width:") => {
+                    // La página dice cuánto mide. Si no cuadra con la ventana, las letras salen enormes: se recoloca.
+                    let seen: f64 = m[6..].parse().unwrap_or(0.0);
+                    let real: f64 = window.inner_size().to_logical::<f64>(window.scale_factor()).width;
+                    if seen > 0.0 && real > 0.0 && !window.is_minimized() && (real / seen > 1.3 || real / seen < 0.77) && fixes < 3 {
+                        fixes += 1;
+                        if let Ok(mut f) = fs::OpenOptions::new().append(true).create(true).open(home.join("ventana.log")) {
+                            let _ = writeln!(f, "tamano descuadrado: pagina {seen}, ventana {real}, escala {}", window.scale_factor());
+                        }
+                        let _ = webview.zoom(1.0);
+                        let size = window.inner_size();
+                        let _ = webview.set_bounds(wry::Rect { position: tao::dpi::PhysicalPosition::new(0, 0).into(), size: tao::dpi::PhysicalSize::new(size.width, size.height.saturating_sub(1)).into() });
+                        let _ = webview.set_bounds(wry::Rect { position: tao::dpi::PhysicalPosition::new(0, 0).into(), size: size.into() });
+                        if fixes == 3 {
+                            let _ = webview.load_url(&base);
+                        }
+                    }
+                }
                 "ping" if !window.is_focused() => window.request_user_attention(Some(UserAttentionType::Informational)),
                 "busy:1" => busy = true,
                 "busy:0" => busy = false,

@@ -6,7 +6,10 @@ permissions: { contents: read }
 concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -17,3 +20,22 @@ jobs:
           git config --global user.name test
           git config --global user.email test@localhost
       - run: npm test
+  # El instalador de Mac y Linux, de verdad: se instala, baja Node, abre la terminal y arranca el motor.
+  install:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p "$RUNNER_TEMP/web/descargas"
+          tar -czf "$RUNNER_TEMP/web/descargas/LinkAIs-unix.tar.gz" src public package.json LICENSE
+          cd "$RUNNER_TEMP/web/descargas" && shasum -a 256 LinkAIs-unix.tar.gz > LinkAIs-unix.tar.gz.sha256
+      - run: LINKAIS_URL="file://$RUNNER_TEMP/web" PATH=/usr/bin:/bin sh web/instalar.sh
+      - run: |
+          "$HOME/.local/bin/linkais" --ayuda
+          echo /salir | "$HOME/.local/bin/linkais" | tee salida.txt
+          grep -q "proyectos" salida.txt
+      - run: sh web/instalar.sh --quitar && test ! -e "$HOME/.local/bin/linkais"
