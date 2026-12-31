@@ -10,7 +10,6 @@
 <br>
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/mateogsilvaa/linkAIs/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/mateogsilvaa/linkAIs/actions/workflows/tests.yml)
-[![Stars](https://img.shields.io/github/stars/mateogsilvaa/linkAIs?style=flat-square&color=ec5a34&label=estrellas)](https://github.com/mateogsilvaa/linkAIs/stargazers)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-4d7cff?style=flat-square)](LICENSE)
 ![Sistemas](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-4d7cff?style=flat-square)
 
