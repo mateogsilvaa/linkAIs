@@ -7,6 +7,7 @@
 AppId={{7B1E3C4A-5D2F-4B7C-9A31-4C9F0E6D2A58}
 AppName=LinkAIs
 AppVersion={#Version}
+VersionInfoVersion={#Version}
 AppPublisher=LinkAIs
 AppPublisherURL=https://github.com/mateogsilvaa/linkAIs
 ; Solo para ti: no pide permisos de administrador.
