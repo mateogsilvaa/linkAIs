@@ -43,6 +43,14 @@ Name: "terminal"; Description: "{cm:Terminal}"
 ; Al actualizar, que no quede código viejo.
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\public"
+; Lo que pone el comando de la web, si se instalo antes con el.
+Type: files; Name: "{app}\quitar.ps1"
+Type: files; Name: "{app}\linkais.ico"
+
+[UninstallDelete]
+; El comando de la web tambien actualiza estas dos carpetas.
+Type: filesandordirs; Name: "{app}\src"
+Type: filesandordirs; Name: "{app}\public"
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -55,6 +63,7 @@ Name: "{userdesktop}\LinkAIs"; Filename: "{app}\LinkAIs.exe"; Tasks: escritorio
 Filename: "{app}\LinkAIs.exe"; Description: "{cm:LaunchProgram,LinkAIs}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkAIs"; ValueType: none; Flags: dontcreatekey deletekey
 ; Lo que LinkAIs apunta al usarlo: fuera también al desinstalar.
 Root: HKCU; Subkey: "Software\Classes\linkais"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\LinkAIs"; Flags: dontcreatekey uninsdeletekey

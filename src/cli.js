@@ -78,6 +78,32 @@ function same(a, b) {
   return real(a) === real(b);
 }
 
+/** Arranca el motor si no hay ninguno. Devuelve el que ha arrancado, o null. */
+async function wake(alive) {
+  if (await alive()) return null;
+  fs.mkdirSync(HOME, { recursive: true });
+  const log = fs.openSync(path.join(HOME, 'app.log'), 'a');
+  const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.js')], { cwd: ROOT, detached: true, stdio: ['ignore', log, log], windowsHide: true });
+  fs.closeSync(log);
+  child.on('error', () => {});
+  child.unref();
+  for (let i = 0; i < 100; i++) {
+    if (await alive()) return child;
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  throw new Error(`El motor no arranca. Mira ${path.join(HOME, 'app.log')}`);
+}
+
+/** La ventana sin LinkAIs.exe: el panel en Edge o Chrome como aplicación, o en tu navegador. */
+async function openPanel(port = Number(process.env.AIP_PORT) || 4317) {
+  const url = `http://localhost:${port}`;
+  await wake(() => fetch(`${url}/api/app`).then((r) => r.json()).then((a) => a.app === 'LinkAIs').catch(() => false));
+  const { env } = process, edge = ['Microsoft', 'Edge', 'Application', 'msedge.exe'], chrome = ['Google', 'Chrome', 'Application', 'chrome.exe'];
+  const app = [edge, chrome].flatMap((p) => [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean).map((d) => path.join(d, ...p))).find((p) => fs.existsSync(p));
+  const [cmd, args] = process.platform === 'win32' ? app ? [app, [`--app=${url}`]] : ['explorer.exe', [url]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  await new Promise((ok, no) => { const c = spawn(cmd, args, { detached: true, stdio: 'ignore' }); c.once('error', no); c.once('spawn', () => { c.unref(); ok(); }); });
+}
+
 export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) || 4317, input = process.stdin, output = process.stdout, cwd = process.cwd() } = {}) {
   const BASE = `http://127.0.0.1:${port}`, LIVE = !!output.isTTY && !!input.isTTY;
   setColor(!process.env.NO_COLOR && (!!output.isTTY || !!process.env.FORCE_COLOR));
@@ -92,20 +118,7 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
   }
   const alive = () => api('GET', '/api/app').then((a) => a.app === 'LinkAIs', () => false);
   /** Si la ventana no está abierta, el motor se arranca aquí. */
-  async function engine() {
-    if (await alive()) return null;
-    fs.mkdirSync(HOME, { recursive: true });
-    const log = fs.openSync(path.join(HOME, 'app.log'), 'a');
-    const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.js')], { cwd: ROOT, detached: true, stdio: ['ignore', log, log], windowsHide: true });
-    fs.closeSync(log);
-    child.on('error', () => {});
-    child.unref();
-    for (let i = 0; i < 100; i++) {
-      if (await alive()) return child;
-      await new Promise((ok) => setTimeout(ok, 250));
-    }
-    throw new Error(`El motor no arranca. Mira ${path.join(HOME, 'app.log')}`);
-  }
+  const engine = () => wake(alive);
 
   /* ---------- Estado ---------- */
   const mine = randomUUID(), screen = new Screen(output), ed = new Editor(), activity = new Map();
@@ -516,9 +529,11 @@ if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   if (argv.some((a) => ['--ayuda', '--help', '-h'].includes(a))) {
     setColor(!!process.stdout.isTTY && !process.env.NO_COLOR);
-    console.log(`\n  ${bold('linkais')}                  abre LinkAIs en esta carpeta\n  ${bold('linkais "añade cupones"')}  la abre y pide eso\n  ${bold('linkais --version')}        dice qué versión tienes\n  ${bold('linkais --parar')}          cierra el motor, si se quedó en marcha\n\n${COMMANDS.map(([c, d]) => `  ${codex(c.padEnd(12))}${d}`).join('\n')}\n\n${KEYS.map(([k, d]) => `  ${k.padEnd(12)}${d}`).join('\n')}\n`);
+    console.log(`\n  ${bold('linkais')}                  abre LinkAIs en esta carpeta\n  ${bold('linkais "añade cupones"')}  la abre y pide eso\n  ${bold('linkais --version')}        dice qué versión tienes\n  ${bold('linkais --abrir')}          abre el panel en una ventana\n  ${bold('linkais --parar')}          cierra el motor, si se quedó en marcha\n\n${COMMANDS.map(([c, d]) => `  ${codex(c.padEnd(12))}${d}`).join('\n')}\n\n${KEYS.map(([k, d]) => `  ${k.padEnd(12)}${d}`).join('\n')}\n`);
   } else if (argv.some((a) => ['--version', '-v'].includes(a))) {
     console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
+  } else if (argv.length === 1 && argv[0] === '--abrir') {
+    openPanel().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
   } else if (argv.some((a) => /^--?[\p{L}\d-]+$/u.test(a) && !(argv.includes('--parar') && ['--parar', '--ya'].includes(a)))) {
     // Una opción mal escrita no es una petición: gastaría cuota.
     console.error('No conozco esa opción. Mira «linkais --ayuda».');

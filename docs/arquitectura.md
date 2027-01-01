@@ -1,6 +1,6 @@
 # Cómo está hecho LinkAIs
 
-Versión 0.2.1. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
+Versión 0.2.2. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 
@@ -223,7 +223,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 3. **Sin una de las dos IAs no hay revisión cruzada.** Revisa la misma que hizo el cambio. El panel lo marca como autorrevisión en la tarea, antes de integrar y en la ventana de cambios, y no cuenta como acierto en los resultados.
 4. **En cambios muy grandes,** quien revisa recibe como mucho 70.000 caracteres, y 14.000 de cada archivo, aunque puede leer los archivos.
 5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
-6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`.
+6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`. Por eso `web/instalar.ps1` no lo usa: instala el código y Node, firmado, y abre el panel con `linkais --abrir`.
 7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. Desde el código, la versión de Claude está fijada; la app instalada usa la que tengas. La de Codex es siempre la instalada (0.180.0 al probarlo).
 8. **Sin probar:** «Arreglar permisos» con el aviso real de administrador (sí con las mismas órdenes sin él), conectores que piden iniciar sesión en una web, los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
 9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.

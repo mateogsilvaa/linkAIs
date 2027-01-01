@@ -2,6 +2,15 @@
 
 What changes in each version of LinkAIs. In English, like the rest of the repository's front page.
 
+## 0.2.2 · 1 January 2027
+
+### Changed
+- **The Windows install line no longer uses an unsigned program**, which some antivirus hold for hours. It brings the code and Node, signed by its foundation, and opens LinkAIs in its own browser window. The `.exe` installer is still there for those who want the separate program.
+- The website no longer puts install commands on your clipboard: you select the line and copy it. Some ad blockers stopped it, with good reason.
+
+### New
+- `linkais --abrir` opens the panel in a window.
+
 ## 0.2.1 · 31 December 2026
 
 A full review of the engine, the panel, the terminal and the documentation.

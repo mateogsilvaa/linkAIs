@@ -100,7 +100,7 @@ Letting AIs loose on your code deserves a straight answer.
 
 | | |
 |---|---|
-| **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. The installer is not signed, so Windows or your antivirus may warn you. |
+| **What you run** | The source in this repository. You can build the window yourself. The website's download has the same code, built and with Node included. The install line only brings this code and Node, signed by its foundation. The `.exe` installer is not signed, so Windows or your antivirus may stop it. |
 | **Dependencies** | The installed app uses the Claude Code and Codex you already have. From source, one: the official [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) package. If you turn on dictation, it also downloads whisper.cpp from GitHub and its model from Hugging Face. |
 | **Your passwords** | Never requested. You sign in to the official Claude and Codex programs, and LinkAIs runs them. |
 | **Who gets your code** | Anthropic and OpenAI, as when you use Claude or Codex directly. You choose which one can see each project. Local AIs and dictation send nothing out. |

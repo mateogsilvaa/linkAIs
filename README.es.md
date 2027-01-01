@@ -100,7 +100,7 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 
 | | |
 |---|---|
-| **Qué ejecutas** | El código de este repositorio. La ventana la puedes compilar tú. La descarga de la web lleva el mismo código, ya compilado y con Node. El instalador no está firmado, así que Windows o tu antivirus pueden avisarte. |
+| **Qué ejecutas** | El código de este repositorio. La ventana la puedes compilar tú. La descarga de la web lleva el mismo código, ya compilado y con Node. La línea de instalar solo trae este código y Node, firmado por su fundación. El instalador `.exe` no está firmado, así que Windows o tu antivirus pueden pararlo. |
 | **Dependencias** | La app instalada usa el Claude Code y el Codex que ya tienes. Desde el código, una: el paquete oficial [`@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code). Si activas el dictado, descarga también whisper.cpp de GitHub y su modelo de Hugging Face. |
 | **Tus contraseñas** | No se piden nunca. Inicias sesión en los programas oficiales de Claude y Codex, y LinkAIs los ejecuta. |
 | **Quién recibe tu código** | Anthropic y OpenAI, igual que al usar Claude o Codex directamente. Eliges cuál puede ver cada proyecto. Las IAs locales y el dictado no envían nada fuera. |

@@ -1,6 +1,6 @@
 name: Tests
 on:
-  push: { branches: [main] }
+  push: { branches: [main, 'prueba/**'] }
   pull_request:
 permissions: { contents: read }
 concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: true }
@@ -8,7 +8,7 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      matrix: { os: [windows-latest, ubuntu-latest, macos-latest] }
+      matrix: { os: [windows-latest, ubuntu-latest, macos-15-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -39,3 +39,35 @@ jobs:
           echo /salir | "$HOME/.local/bin/linkais" | tee salida.txt
           grep -q "proyectos" salida.txt
       - run: sh web/instalar.sh --quitar && test ! -e "$HOME/.local/bin/linkais"
+  # El de Windows: accesos directos, PATH, Node firmado, abrir el panel y desinstalar.
+  install-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          $web = "$env:RUNNER_TEMP\web"; New-Item -ItemType Directory -Force "$web\descargas" | Out-Null
+          Copy-Item web\instalar.ps1 $web
+          & "$env:SystemRoot\System32\tar.exe" -czf "$web\descargas\LinkAIs-unix.tar.gz" src public package.json LICENSE
+          "$((Get-FileHash "$web\descargas\LinkAIs-unix.tar.gz").Hash.ToLower())  LinkAIs-unix.tar.gz" | Set-Content "$web\descargas\LinkAIs-unix.tar.gz.sha256"
+          Set-Content "$env:RUNNER_TEMP\sirve.mjs" "import http from 'node:http'; import fs from 'node:fs'; http.createServer((q, r) => { const b = fs.readFileSync(process.argv[2] + q.url); r.writeHead(200, { 'content-length': b.length, 'content-type': q.url.endsWith('.ps1') ? 'text/plain' : 'application/octet-stream' }); r.end(b); }).listen(4395, '127.0.0.1');"
+          $srv = Start-Process node -ArgumentList "$env:RUNNER_TEMP\sirve.mjs", $web -PassThru -WindowStyle Hidden; Start-Sleep 2
+          $was = [string](Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          $env:LINKAIS_URL = 'http://127.0.0.1:4395'
+          irm http://127.0.0.1:4395/instalar.ps1 | iex
+          irm http://127.0.0.1:4395/instalar.ps1 | iex
+          Stop-Process -Id $srv.Id
+          $dir = "$env:LOCALAPPDATA\Programs\LinkAIs"; $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'LinkAIs.lnk'
+          $path = [string](Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if (@($path -split ';' | Where-Object { $_ -eq "$dir\bin" }).Count -ne 1) { throw "PATH: $path" }
+          if ((linkais --version) -ne (Get-Content package.json -Raw | ConvertFrom-Json).version) { throw 'version' }
+          Start-Process $lnk
+          foreach ($i in 1..30) { Start-Sleep 1; try { $app = Invoke-RestMethod http://localhost:4317/api/app; break } catch { } }
+          if ($app.app -ne 'LinkAIs') { throw 'El acceso directo no abre LinkAIs' }
+          $un = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkAIs'
+          cmd /c (Get-ItemProperty $un).UninstallString
+          if ((Test-Path $dir) -or (Test-Path $lnk) -or (Test-Path $un)) { throw 'Quedan restos al desinstalar' }
+          $now = [string](Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if ($now.Trim(';') -ne $was.Trim(';')) { throw "PATH al quitar: $now" }
