@@ -308,7 +308,7 @@ test('la IA local solo ve archivos citados dentro del proyecto', (t) => {
 
 test('una dirección rara no tira el motor', async (t) => {
   const x = await setup(t);
-  const get = (path) => new Promise((ok, no) => http.get({ host: 'localhost', port: x.app.server.address().port, path }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no));
+  const get = (path) => new Promise((ok, no) => http.get({ host: '127.0.0.1', port: x.app.server.address().port, path }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no));
   for (const path of ['//', '//[', '/%', '/api/%2e%2e']) assert.ok((await get(path)) < 500, path);
   assert.equal(await get('/api/app'), 200);
 });

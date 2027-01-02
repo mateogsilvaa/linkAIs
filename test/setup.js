@@ -39,7 +39,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
   });
   const app = createApp({ home: path.join(root, 'home'), providers: { claude: fake('claude'), codex: fake('codex'), local: { ...fake('local'), ...local } }, pollMs: 40, connections: async () => links, remotePort: 0, system, login, desktop });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
-  const base = `http://localhost:${app.server.address().port}`;
+  const base = `http://127.0.0.1:${app.server.address().port}`;
   t.after(async () => {
     app.orch.shutdown(); app.server.closeAllConnections(); app.server.close();
     await new Promise((r) => setTimeout(r, 100)); app.db.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
