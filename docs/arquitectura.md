@@ -1,6 +1,6 @@
 # Cómo está hecho LinkAIs
 
-Versión 0.2.2. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
+Versión 0.3.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 
@@ -16,7 +16,7 @@ Todo funciona en tu ordenador. Lo único que sale es lo que se envía a Claude y
 4. **Comprobación.** La plataforma valida el plan: máximo de tareas, dependencias circulares, modelos que no existen y conexiones no activadas.
 5. **Tu aprobación.** Antes de aprobar puedes pasar una tarea a otra IA.
 6. **Ejecución.** Se trabaja en una rama `aip/…` y en una copia aparte. Las tareas de lectura van de tres en tres como mucho; las que escriben, hasta tres a la vez (de 1 a 5 en Ajustes), como cuenta «Trabajo en equipo».
-7. **Pruebas y revisión cruzada.** Si el plan trae una orden de pruebas que ya pasaba al empezar, LinkAIs la repite al final. Si falla, encarga el arreglo con el fallo recortado, dos veces como mucho. La otra IA revisa lo delicado y la tarea que cierra, junto con todo lo que nadie haya revisado. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
+7. **Pruebas y revisión cruzada.** Si el plan trae una orden de pruebas que ya pasaba al empezar, LinkAIs la repite cuando acaba cada tarea y con todo junto. Si falla, encarga el arreglo con el fallo recortado, dos veces como mucho. La otra IA revisa lo delicado y la tarea que cierra, junto con todo lo que nadie haya revisado. Si encuentra problemas, el autor los corrige una vez y se revisa de nuevo. Si la otra no está disponible, revisa la misma y queda marcado.
 8. **Tu decisión.** Integrar, descartar o pedir más por el chat, que continúa sobre ese resultado. También puedes pedir en el chat que se integre.
 
 En la conversación todo va en el orden en que pasó: cada trabajo queda tras lo último que se dijo de él, y una barra encima de la caja de texto lleva al que esté abierto.
@@ -31,15 +31,19 @@ Si la plataforma se cierra a medias, el trabajo queda en pausa. Al parar o reanu
 
 - **Zonas.** Cada tarea que escribe declara sus archivos o carpetas (`files`). Dos tareas van a la vez si no se esperan entre sí ni comparten zona. Sin zona, van una detrás de otra (`src/zones.js`).
 - **Copias.** Si una tarea puede coincidir con otra, trabaja en su propia copia (`worktrees/<proyecto>-<trabajo>-a`, `-b`…). Al terminar, se junta con la común de una en una. Si chocan, lo resuelve en su copia quien acaba de escribir. La tarea que cierra trabaja en la copia común. Los archivos pesados se comparten entre esas copias, sin ocupar más disco. Con tu carpeta no se comparte nada.
-- **Tablón.** Los agentes tienen `leer_tablon`, que puede quedarse esperando una respuesta sin gastar, y `escribir_tablon`. LinkAIs publica solo el debate, lo que termina cada una, los choques y las pruebas. Quien empieza recibe lo último en su encargo. Tú también puedes escribir: lo leen cuando miran el tablón, no al instante.
+- **Tablón.** Es la conversación del equipo durante todo el trabajo (`src/board.js`). Cada mensaje es un aviso, una pregunta, una propuesta, un desacuerdo, una respuesta o un acuerdo, y puede ir a alguien en concreto. Una pregunta queda abierta hasta que se contesta; un desacuerdo, hasta que hay acuerdo. A los cuatro mensajes, LinkAIs pide que decida una. Lo acordado y lo que sigue sin resolver encabezan el encargo de quien empieza después.
+- **Avisos al momento.** LinkAIs se entera de cada paso con los «hooks» de Claude Code y de Codex (`src/watch.js`, `src/hook.mjs`). Así entrega los mensajes nuevos a mitad de tarea, también los tuyos, avisa si una entra en la zona de otra y frena la primera lectura entera de un archivo enorme.
+- **Antes de acabar.** Cuando una dice que ha terminado, LinkAIs mira si debe alguna respuesta, pasa las pruebas y pide la revisión, con su sesión aún abierta. Corrige ahí mismo, sin volver a leer el proyecto, o defiende su solución en el tablón; quien revisa lee sus razones en la segunda vuelta. Si los avisos fallan, la revisión se hace después, como una llamada aparte.
 - **Paradas.** Al parar o si una tarea falla, cada copia se guarda y se continúa en ella.
 
 ## Cómo se gasta menos
 
 En un proyecto real, el 98 % de los tokens de entrada eran relecturas: cada paso de un agente vuelve a leer toda su conversación. Por eso:
 
-- Las conversaciones se resumen al pasar de 120.000 tokens y las salidas largas de los programas se recortan.
-- Las tareas son cortas, con esfuerzo medio salvo en lo difícil, y los subagentes solo se usan para leer mucho.
+- Las conversaciones se resumen al pasar de 80.000 tokens y las salidas largas de los programas se recortan.
+- Las tareas son cortas, y los subagentes solo se usan para leer mucho. El esfuerzo alto queda para las tareas que se revisan: en las demás, `normalizePlan` lo baja a medio.
+- Quien coordina recibe ya los trozos de código que más tienen que ver con tu mensaje. Codex recibe dentro del encargo los archivos pequeños de su tarea.
+- La IA local hace tareas enteras si son sencillas: leer y resumir, o escribir hasta tres archivos de texto o datos. LinkAIs comprueba lo que devuelve y, si no vale, lo pasa a Codex o a Claude.
 - Cada agente recibe un plano: archivos, tamaño, para qué sirve cada uno y qué exporta, con su zona primero (`src/map.js`). La IA local escribe las frases que faltan y se guardan mientras el archivo no cambie.
 - Las pruebas las ejecuta LinkAIs (`src/proof.js`). Solo admite `npm test`, `npm run <guion>`, `node --test`, `python -m pytest`, `cargo test` y `go test ./...`, dentro de la copia. Se ejecutan en tu ordenador con tus permisos, así que se apagan junto con «Claude puede ejecutar programas».
 - La revisión lee el diff sin archivos de bloqueo ni datos, y con un tope por archivo.
@@ -152,6 +156,7 @@ Móvil  ──  Tailscale (HTTPS, red privada)  ──  127.0.0.1:4318  ──  
 | `src/voice.js` | Dictado: descarga comprobada de whisper.cpp y transcripción |
 | `src/accounts.js` | Cuentas de cada IA y su inicio de sesión |
 | `src/quota.js` | Lectura de cuotas y topes |
+| `src/trim.js`, `src/symbols.js` | Recortar la salida de los comandos, y buscar el código de una función y sus usos |
 | `src/board.js`, `src/zones.js` | El tablón, y qué tareas pueden ir a la vez |
 | `src/map.js`, `src/proof.js` | El plano del proyecto, y las pruebas sin IA |
 | `src/helper.js` | El tablón y la IA local como herramientas de Claude y Codex: una dirección por tarea, que caduca al acabar. La IA local solo lee archivos de texto de la copia de trabajo, nunca `.env` |
@@ -202,6 +207,8 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 
 ## Seguridad y privacidad
 
+Las amenazas, con el control de cada una y lo que queda sin cubrir, están en [threat-model.md](threat-model.md). El porqué de las decisiones, en [decisions.md](decisions.md).
+
 - El servidor solo escucha en este ordenador y rechaza peticiones de otras webs. El acceso desde el móvil empieza apagado.
 - Un móvil vinculado puede pedir trabajos, aprobarlos e integrarlos. Si lo pierdes, desvincúlalo en Ajustes.
 - Al activar el acceso, el nombre de tu ordenador en Tailscale queda en el registro público de certificados HTTPS. Con el nombre no se puede entrar.
@@ -224,7 +231,7 @@ Los móviles no pueden cambiar el propio acceso: activar, desactivar, vincular y
 4. **En cambios muy grandes,** quien revisa recibe como mucho 70.000 caracteres, y 14.000 de cada archivo, aunque puede leer los archivos.
 5. **Desde el móvil hace falta Tailscale** en los dos aparatos, y LinkAIs abierto en un ordenador encendido y sin suspender. Sin conexión solo se puede leer y escribir mensajes; aprobar e integrar, no. Probado con un Tailscale simulado, no con uno real.
 6. **`LinkAIs.exe` no se puede repartir suelto ni está firmado:** se reparte en el ZIP de `npm run app:zip`, que incluye el motor y Node. Quien lo use necesita git, Claude Code y Codex con sus sesiones iniciadas. Un antivirus puede bloquearlo: AVG lo marcó como `IDP.Generic`. Por eso `web/instalar.ps1` no lo usa: instala el código y Node, firmado, y abre el panel con `linkais --abrir`.
-7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. Desde el código, la versión de Claude está fijada; la app instalada usa la que tengas. La de Codex es siempre la instalada (0.180.0 al probarlo).
+7. **Depende de programas ajenos.** Un cambio en Claude Code o en Codex puede romper la lectura de cuotas o la ejecución. Desde el código, la versión de Claude está fijada; la app instalada usa la que tengas. La de Codex es siempre la instalada (0.180.0 al probarlo). Qué se espera de cada uno y qué pasa si cambia: [compatibility.md](compatibility.md).
 8. **Sin probar:** «Arreglar permisos» con el aviso real de administrador (sí con las mismas órdenes sin él), conectores que piden iniciar sesión en una web, los avisos de Windows dentro de la app y la pregunta al cerrarla con un trabajo en marcha.
 9. **Carpetas enormes sin git:** con una de 5,7 GB, prepararla tardó 36 segundos y cada copia de trabajo, 15. Cada copia ocupa lo mismo que los archivos pesados.
 

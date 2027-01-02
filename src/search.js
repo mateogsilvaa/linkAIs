@@ -50,7 +50,7 @@ export function createSearch({ db, embed, embedder = async () => '' }) {
     const best = new Map();
     for (const c of chunks) {
       const score = cos(q, c.vec);
-      if (score > (best.get(c.file)?.score ?? 0)) best.set(c.file, { file: c.file, line: c.line, score });
+      if (score > (best.get(c.file)?.score ?? 0)) best.set(c.file, { file: c.file, line: c.line, score, body: c.body.slice(c.file.length + 1) });
     }
     return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 8);
   };

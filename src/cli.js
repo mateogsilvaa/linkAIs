@@ -239,7 +239,8 @@ export async function terminal({ argv = [], port = Number(process.env.AIP_PORT) 
     })().catch((e) => flash(e.message)).finally(() => { refreshing = null; });
     return refreshing;
   }
-  const post = (p) => { const who = safe(p.author === 'user' ? 'Tú' : p.who), n = cols(); return wrap(`${tint(p.author)(who)} ${mute(plain(md(p.text)).replace(/\s+/g, ' '))}`, n - 4).map((l, i) => `${i ? '   ' : ` ${mute('↳')} `}${l}`).join('\n'); };
+  const TALK = { pregunta: 'pregunta', propuesta: 'propone', desacuerdo: 'no está de acuerdo', respuesta: 'contesta', acuerdo: 'acuerdo', cierre: 'acuerdo', revision: 'revisión' };
+  const post = (p) => { const who = safe(`${p.author === 'user' ? 'Tú' : p.who}${p.to_who ? ` a ${p.to_who}` : ''}${TALK[p.kind] ? ` (${TALK[p.kind]})` : ''}`), n = cols(); return wrap(`${tint(p.author)(who)} ${mute(plain(md(p.text)).replace(/\s+/g, ' '))}`, n - 4).map((l, i) => `${i ? '   ' : ` ${mute('↳')} `}${l}`).join('\n'); };
   const projects = async () => { all = await api('GET', '/api/projects'); return all; };
   async function open(p) {
     menu = null;

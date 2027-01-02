@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { citedFiles } from './providers/local.js';
+import { KINDS } from './board.js';
+import { trimmed } from './trim.js';
+import { lookup } from './symbols.js';
 
 // Lo que LinkAIs da a Claude y Codex mientras trabajan: el tablón para hablarse y la IA local, a la que pasan lo que no merece gastar cuota.
 // Cada tarea recibe una dirección propia, que deja de valer cuando acaba.
@@ -23,9 +26,21 @@ const READ = {
 };
 const WRITE = {
   name: 'escribir_tablon', title: 'Escribir en el tablón',
-  description: 'Publica un mensaje corto para las IAs que trabajan contigo y para la persona. Devuelve lo que tengas sin leer.',
-  inputSchema: { type: 'object', additionalProperties: false, required: ['mensaje'], properties: { mensaje: { type: 'string', description: 'Directo y con datos: rutas, nombres de funciones, qué necesitas y de quién.' } } },
+  description: 'Publica un mensaje corto para las IAs que trabajan contigo y para la persona. Lo reciben enseguida, aunque estén a mitad de algo. Devuelve lo que tengas sin leer.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['mensaje'], properties: {
+    mensaje: { type: 'string', description: 'Directo y con datos: rutas, nombres de funciones, qué necesitas y de quién.' },
+    tipo: { type: 'string', enum: KINDS, description: 'aviso: algo que las demás tienen que saber. pregunta: necesitas un dato. propuesta: cómo hacer algo que afecta a otras. desacuerdo: lo que hace o dice otra no funciona; di por qué y propón una solución. respuesta: contestas. acuerdo: cierra la discusión diciendo lo que se hace.' },
+    para: { type: 'string', description: 'A quién, con su firma: «Codex 2». Sin esto, a todas.' },
+    responde_a: { type: 'integer', description: 'Número del mensaje al que contestas, sin la #.' },
+  } },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+};
+
+const CODE = {
+  name: 'ver_codigo', title: 'Ver código por su nombre',
+  description: 'De cada función, clase o variable que digas: dónde se define, su código entero y quién la usa. Una llamada en vez de buscar y abrir archivos.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['nombres'], properties: { nombres: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6 } } },
+  annotations: { readOnlyHint: true, openWorldHint: false },
 };
 
 /** De un archivo largo, el principio y sobre todo el final, que es donde los registros dicen qué ha pasado. */
@@ -45,11 +60,25 @@ export function gather(cwd, names, room) {
 
 export function createHelper({ address }) {
   const open = new Map();
-  /** `ask(prompt)` pregunta a la IA local; `room()`, cuántos caracteres le caben; `seat`, su sitio en el tablón. */
-  function start({ cwd, ask, room, seat }) {
-    const id = randomUUID();
-    open.set(id, { cwd, ask, room, seat, last: Promise.resolve() });
-    return { def: { name: HELPER, kind: 'http', url: `${address()}/mcp/${id}`, headers: {}, timeout: 300 }, close: () => open.delete(id) };
+  /** `ask(prompt)` pregunta a la IA local; `room()`, cuántos caracteres le caben; `seat`, su sitio en el tablón; `watch`, qué hacer con cada paso suyo. */
+  function start({ cwd, ask, room, seat, watch, big }) {
+    const id = randomUUID(), url = `${address()}/mcp/${id}`;
+    open.set(id, { cwd, ask, room, seat, watch, big, last: Promise.resolve() });
+    return { def: { name: HELPER, kind: 'http', url, headers: {}, timeout: 300 }, hook: watch ? url : null, close: () => open.delete(id) };
+  }
+  /** Un aviso del propio programa: va a leer algo, ha dado un paso o quiere acabar. Si algo falla, que siga como si nada. */
+  async function step(s, m) {
+    try {
+      const event = m.hook_event_name;
+      if (event === 'PreToolUse') { const no = s.watch.before(m); return no ? { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: no } } : {}; }
+      if (event === 'PostToolUse') {
+        const t = s.watch.step(m), { saved, ...cut } = trimmed(m, s.seat.author) ?? { saved: 0 };
+        s.watch.saved += saved;
+        return t || cut.hookSpecificOutput ? { ...cut, hookSpecificOutput: { hookEventName: event, ...cut.hookSpecificOutput, ...(t ? { additionalContext: t } : {}) } } : cut;
+      }
+      if (event === 'Stop') { const t = await s.watch.stop(m); return t ? { decision: 'block', reason: t } : {}; }
+    } catch (e) { console.error(`Aviso del agente: ${e.message}`); }
+    return {};
   }
   async function pedir(s, { encargo, archivos = [] } = {}) {
     if (typeof encargo !== 'string' || !encargo.trim() || !Array.isArray(archivos) || archivos.some((a) => typeof a !== 'string')) throw new Error('Falta el encargo, o los archivos no son una lista de rutas.');
@@ -65,8 +94,12 @@ export function createHelper({ address }) {
     if (name === WRITE.name) {
       if (typeof args?.mensaje !== 'string' || !args.mensaje.trim()) throw new Error('Falta el mensaje.');
       const n = news(s);
-      s.seat.write(args.mensaje);
-      return `Publicado.${n}`;
+      const replyTo = Number(args.responde_a) || null, kind = KINDS.includes(args.tipo) && !(replyTo && args.tipo === 'aviso') ? args.tipo : replyTo ? 'respuesta' : 'aviso';
+      return `Publicado.${s.seat.write({ text: args.mensaje, kind, to: args.para, replyTo })}${n}`;
+    }
+    if (name === CODE.name) {
+      if (!Array.isArray(args?.nombres) || args.nombres.some((n) => typeof n !== 'string')) throw new Error('Faltan los nombres.');
+      return `${await lookup(s.cwd, args.nombres)}${news(s)}`;
     }
     // De una en una: el ordenador solo mueve un modelo a la vez con soltura.
     const turn = s.last.then(() => pedir(s, args));
@@ -77,11 +110,12 @@ export function createHelper({ address }) {
   async function handle(id, m) {
     const s = open.get(id);
     if (!s) return undefined;
+    if (m?.hook_event_name) return s.watch ? step(s, m) : {};
     if (m?.id === undefined) return null;
     const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result });
     if (m.method === 'initialize') return ok({ protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'linkais', version: '1' } });
     if (m.method === 'ping') return ok({});
-    const tools = [...(s.ask ? [TOOL] : []), ...(s.seat ? [READ, WRITE] : [])];
+    const tools = [...(s.ask ? [TOOL] : []), ...(s.seat ? [READ, WRITE] : []), ...(s.big ? [CODE] : [])];
     if (m.method === 'tools/list') return ok({ tools });
     if (m.method === 'tools/call' && tools.some((t) => t.name === m.params?.name)) {
       try { return ok({ content: [{ type: 'text', text: await use(s, m.params.name, m.params.arguments) }] }); } catch (e) { return ok({ isError: true, content: [{ type: 'text', text: `${e.message} Sigue sin ella.` }] }); }

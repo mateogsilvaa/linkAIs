@@ -17,7 +17,7 @@
 
 </div>
 
-LinkAIs convierte las suscripciones de Claude y ChatGPT que ya pagas en un solo equipo. Pide algo grande: acuerdan un plan, lo hacen en paralelo y se revisan entre ellas. Tu carpeta no cambia hasta que tú lo dices.
+LinkAIs convierte las suscripciones de Claude y ChatGPT que ya pagas en un solo equipo. Pide lo que quieras: una programa y la otra revisa. Si es grande, acuerdan un reparto y trabajan a la vez. Tu carpeta no cambia hasta que tú lo dices.
 
 ## Instalar
 
@@ -41,7 +41,7 @@ Sin permisos de administrador y sin claves de API. Necesitas [git](https://git-s
 
 | A mano | Con LinkAIs |
 |---|---|
-| Dos ventanas, y tú copiando de una a otra | Una petición. Se la reparten y se hablan por un tablón |
+| Dos ventanas, y tú copiando de una a otra | Una petición. Una programa y la otra revisa; si es grande, se la reparten y se hablan por un tablón |
 | Una IA escribe y se corrige a sí misma | Revisa la que no lo ha escrito |
 | Dos agentes se pisan los archivos | Cada uno tiene su copia, y LinkAIs junta el resultado |
 | La cuota se acaba a la mitad | El trabajo pasa al plan con más margen y para en tu tope |
@@ -52,15 +52,26 @@ Sin permisos de administrador y sin claves de API. Necesitas [git](https://git-s
 <table>
 <tr>
 <td width="50%" valign="top"><img src="web/img/plan-claro.webp" alt="Un plan que espera el visto bueno"><h3>Tú apruebas el plan</h3>Cada tarea dice quién la hace, con qué modelo y por qué. Si no te convence, pásala a la otra IA.</td>
-<td width="50%" valign="top"><img src="web/img/tablon-claro.webp" alt="El tablón, con mensajes entre Claude 1, Codex 1 y Codex 2"><h3>Se hablan entre ellas</h3>Discuten el reparto y se avisan de lo que afecta a las demás. Puedes leerlo y participar.</td>
+<td width="50%" valign="top"><img src="web/img/tablon-claro.webp" alt="El tablón, con mensajes entre Claude 1, Codex 1 y Codex 2"><h3>Se hablan entre ellas</h3>Discuten el reparto, se preguntan mientras trabajan y, si no están de acuerdo, buscan una solución. Puedes leerlo y participar.</td>
 </tr>
 <tr>
 <td valign="top"><img src="web/img/cambios-claro.webp" alt="Las líneas cambiadas de un trabajo terminado"><h3>Tú decides qué entra</h3>Trabajan en una copia. Ves cada línea que cambia y la integras, la descartas o pides más.</td>
-<td valign="top"><img src="web/img/consumo-claro.webp" alt="Cuota que queda en Claude y Codex"><h3>La cuota te dura</h3>Lee el uso real de los dos planes y respeta tu tope. Las IAs locales hacen lo pequeño gratis.</td>
+<td valign="top"><img src="web/img/consumo-claro.webp" alt="Cuota que queda en Claude y Codex"><h3>La cuota te dura</h3>Lee el uso real de los dos planes y respeta tu tope. Las IAs locales hacen lo pequeño gratis, y las salidas largas se recortan antes de que las lea una IA.</td>
 </tr>
 </table>
 
 **Y además:** objetivos que persiguen hasta conseguirlos · tus conectores MCP · varias cuentas · fotos y archivos · dictado que no sale de tu ordenador · cualquier carpeta, con o sin git. [Todo lo que hace](docs/guia.md#todo-lo-que-hace).
+
+**¿Es mejor que una IA sola?** Más rápido, no. Lo que ganas es una segunda opinión. En nuestra prueba más grande, una vuelta de cada:
+
+| | Codex solo | LinkAIs: uno programa, otro revisa |
+|---|---|---|
+| Tiempo | **9,3 min** | 16,6 min |
+| Tokens nuevos | **36.608** | 89.551 |
+| Pruebas ocultas | 33 de 34 | **34 de 34** |
+| ¿Publica tus archivos `.env` y `.git`? | Sí | **No** |
+
+Para algo pequeño y rápido, una IA sola va mejor. [Cómo lo medimos](docs/benchmark.md), en inglés.
 
 ## También en la terminal
 
@@ -83,9 +94,10 @@ A las cinco horas juntos aparece un huevo. De él sale una de estas siete, y se 
 ```mermaid
 flowchart LR
   A[Lo pides] --> B[Una IA propone un plan]
-  B --> C[La otra da su opinión]
-  C --> D{Lo apruebas}
-  D --> E[Escriben en una copia]
+  B --> D{Lo apruebas}
+  B -->|si es grande| C[Discuten el reparto]
+  C --> D
+  D --> E[Programan en una copia]
   E --> F[Revisa la otra IA]
   F -->|problemas| E
   F --> G{Lo integras}
@@ -117,7 +129,7 @@ Dejar que unas IAs toquen tu código merece una respuesta clara.
 
 **Para desinstalarla,** desactiva en LinkAIs el acceso desde el móvil y el arranque automático, si los usabas. Ciérrala. En Windows, desinstálala desde **Configuración → Aplicaciones**. En Mac y Linux, escribe `curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh -s -- --quitar`. Si usaste el ZIP o el código, borra esa carpeta. Después borra `.aiplatform`, en tu carpeta de usuario: con ella se van también tu historial y lo que no hayas integrado.
 
-Hay más en [SECURITY.md](SECURITY.md), en inglés.
+Hay más en [SECURITY.md](SECURITY.md) y en el [modelo de amenazas](docs/threat-model.md), en inglés.
 
 </details>
 
@@ -129,7 +141,7 @@ npm install && npm start        # http://localhost:4317
 npm test                        # IAs simuladas, sin gastar cuota
 ```
 
-Necesitas [Node 24+](https://nodejs.org). Las ideas, los fallos y los cambios son bienvenidos, en español o en inglés: empieza por [CONTRIBUTING.md](CONTRIBUTING.md).
+Necesitas [Node 24+](https://nodejs.org). Las ideas, los fallos y los cambios son bienvenidos, en español o en inglés: empieza por [CONTRIBUTING.md](CONTRIBUTING.md). En inglés están también las [decisiones de diseño](docs/decisions.md) y la [compatibilidad](docs/compatibility.md): versiones probadas y qué pasa si un programa cambia.
 
 ---
 

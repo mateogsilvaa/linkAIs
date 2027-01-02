@@ -207,6 +207,7 @@ const last = { x: 0, y: 0 };
 addEventListener('pointerdown', (e) => { last.x = e.clientX; last.y = e.clientY; }, true);
 const burst = (n) => particles(last.x || innerWidth / 2, last.y || innerHeight / 2, [COLORS.claude, COLORS.codex, COLORS.ok], n);
 /* El tablón: lo que se dicen las IAs mientras trabajan. Tú también puedes escribir. */
+const TALK = { pregunta: 'Pregunta', propuesta: 'Propuesta', desacuerdo: 'No está de acuerdo', respuesta: 'Respuesta', acuerdo: 'Acuerdo', cierre: 'Acuerdo', revision: 'Revisión', choque: 'Choque', pruebas: 'Pruebas', hecho: 'Terminado' };
 const clock = (ms) => new Date(ms).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 function boardForm() {
   const input = h('input', { name: 'text', id: 'board-text', maxlength: 1500, autocomplete: 'off', placeholder: 'Escribe al equipo', 'aria-label': 'Escribe en el tablón' });
@@ -223,10 +224,11 @@ function boardView(r) {
   if (r.status === 'proposed') return null; // el debate ya está en la conversación, y aquí taparía «Aprobar»
   const posts = r.board ?? [], live = r.status === 'running', key = `b${r.id}`, all = S.open.has(key), few = live ? 5 : 2;
   if (!posts.length && !live) return null;
-  const shown = all ? posts : posts.slice(-few), more = posts.length > few;
+  // Lo que sigue abierto se ve siempre, aunque hayan escrito más cosas después.
+  const shown = all ? posts : posts.filter((p, i) => i >= posts.length - few || (live && p.open)), more = posts.length > shown.length || all, held = live ? posts.filter((p) => p.open).length : 0;
   return h('section', { class: 'board', key: 'board', 'aria-label': 'Tablón' },
-    h('header', { key: 'bh' }, h('h3', {}, 'Tablón'), more && h('button', { type: 'button', class: 'text-btn', 'aria-expanded': String(all), onclick: toggle(key) }, all ? 'Ver menos' : `Ver los ${posts.length}`)),
-    posts.length ? h('ol', { key: 'bl' }, shown.map((p) => h('li', { class: `${p.author} ${p.kind}`, key: `p${p.id}` }, h('p', { class: 'by' }, h('b', {}, p.author === 'user' ? 'Tú' : p.who), h('time', {}, clock(p.created_at))), md(p.text))))
+    h('header', { key: 'bh' }, h('h3', {}, 'Tablón', held > 0 && h('small', {}, `${held} sin resolver`)), more && h('button', { type: 'button', class: 'text-btn', 'aria-expanded': String(all), onclick: toggle(key) }, all ? 'Ver menos' : `Ver los ${posts.length}`)),
+    posts.length ? h('ol', { key: 'bl' }, shown.map((p) => h('li', { class: `${p.author} ${p.kind}${p.open && live ? ' open' : ''}`, key: `p${p.id}` }, h('p', { class: 'by' }, h('b', {}, p.author === 'user' ? 'Tú' : p.who, p.to_who && h('span', {}, ` a ${p.to_who}`)), TALK[p.kind] && h('em', {}, TALK[p.kind]), h('time', {}, clock(p.created_at))), md(p.text))))
       : h('p', { class: 'mute', key: 'be' }, 'Aquí se hablan mientras trabajan. Aún no han escrito nada.'),
     live && boardForm());
 }
@@ -664,6 +666,7 @@ function renderUsage() {
     h('div', { class: 'dash', key: 'd' },
       h('section', { class: 'panel', key: 'c' }, h('div', { class: 'legend' }, WHO.map((p) => h('span', { key: p }, h('i', { class: `dot ${p}` }), NAMES[p]))), daysChart(use)),
       h('section', { class: 'panel', key: 'r' }, h('h3', {}, all ? 'Por proyecto' : 'En qué se ha ido'),
+        use.trimmed >= 1000 && h('p', { class: 'mute', title: 'LinkAIs quita lo repetido de la salida de los comandos antes de que la IA la lea. Cálculo aproximado, en todos tus proyectos.' }, `Ahorrados al recortar salidas: unos ${num(use.trimmed)} tokens.`),
         rows.length ? h('ul', { class: 'spend' }, rows.slice(0, 5).map((u) => h('li', { key: `${u.provider ?? ''}${u.name}`, 'data-flip': true, title: `${u.calls} ${u.calls === 1 ? 'llamada' : 'llamadas'}` }, h('span', {}, u.provider && h('i', { class: `dot ${u.provider}` }), u.name ?? 'Proyecto borrado'), h('b', {}, roll(u.tokens)), h('i', { class: `fillbar ${u.provider ?? ''}`, style: { '--v': u.tokens / max } })))) : h('p', { class: 'mute' }, 'Aún no se ha gastado nada. Aquí verás cuánto se va en planificar, programar y revisar.')),
       h('section', { class: 'panel', key: 'o' }, h('h3', {}, 'IAs locales, gratis'), !L?.running && h('p', { class: 'mute' }, L ? 'Ninguna conectada. Abre LM Studio u Ollama.' : 'Comprobando…'),
         h('ul', { class: 'models' }, (L?.roles ?? []).map((r) => h('li', { key: r.id, class: r.ready ? 'on' : '', title: r.does }, h('span', { class: `lamp local ${r.ready ? 'on' : ''}` }, icon({ deep: 'local', fast: 'spark', embed: 'search' }[r.id])), h('span', {}, h('b', {}, r.title), h('small', {}, r.model)), h('em', {}, r.ready ? 'Lista' : L.running ? 'Falta' : 'Apagada')))), h('div', { class: 'btns', key: 'lb', style: { 'margin-top': '14px' } }, h('button', { type: 'button', class: 'btn quiet', onclick: talk.openLocal }, icon('local'), h('span', {}, L?.running ? 'Elegir modelos' : 'Conectar'))))),

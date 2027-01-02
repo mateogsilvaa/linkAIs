@@ -17,7 +17,7 @@
 
 </div>
 
-LinkAIs turns the Claude and ChatGPT subscriptions you already pay for into one team. Ask for something big: they agree on a plan, build it in parallel and review each other. Your folder does not change until you say so.
+LinkAIs turns the Claude and ChatGPT subscriptions you already pay for into one team. Ask for what you want: one builds it and the other reviews it. If it is big, they agree on how to split it and work in parallel. Your folder does not change until you say so.
 
 ## Install
 
@@ -41,7 +41,7 @@ No administrator rights and no API keys. You need [git](https://git-scm.com), [C
 
 | By hand | With LinkAIs |
 |---|---|
-| Two windows, and you copy from one to the other | One request. They split it and talk on a shared board |
+| Two windows, and you copy from one to the other | One request. One builds and the other reviews; if it is big, they split it and talk on a shared board |
 | One AI writes and marks its own homework | The one that did not write it reviews it |
 | Two agents step on each other's files | Each has its own copy, and LinkAIs joins the results |
 | The quota runs out halfway | Work moves to the plan with more room, and stops at your limit |
@@ -52,15 +52,26 @@ No administrator rights and no API keys. You need [git](https://git-scm.com), [C
 <table>
 <tr>
 <td width="50%" valign="top"><img src="web/img/plan-claro.webp" alt="A plan waiting for approval"><h3>You approve the plan</h3>Every task says who does it, with which model and why. Hand it to the other AI if you disagree.</td>
-<td width="50%" valign="top"><img src="web/img/tablon-claro.webp" alt="The board, with messages between Claude 1, Codex 1 and Codex 2"><h3>They talk to each other</h3>They debate who does what and post what affects the others. You can read it and join in.</td>
+<td width="50%" valign="top"><img src="web/img/tablon-claro.webp" alt="The board, with messages between Claude 1, Codex 1 and Codex 2"><h3>They talk to each other</h3>They debate who does what, ask each other questions as they work and, when they disagree, settle on a solution. You can read it and join in.</td>
 </tr>
 <tr>
 <td valign="top"><img src="web/img/cambios-claro.webp" alt="The changed lines of a finished job"><h3>You decide what gets in</h3>They work in a copy. See every changed line, then merge it, discard it or ask for more.</td>
-<td valign="top"><img src="web/img/consumo-claro.webp" alt="Quota left in Claude and Codex"><h3>Your quota lasts</h3>It reads the real usage of both plans and respects the limit you set. Local AIs do the small stuff for free.</td>
+<td valign="top"><img src="web/img/consumo-claro.webp" alt="Quota left in Claude and Codex"><h3>Your quota lasts</h3>It reads the real usage of both plans and respects the limit you set. Local AIs do the small stuff for free, and long output is trimmed before an AI reads it.</td>
 </tr>
 </table>
 
 **And also:** goals they pursue until done · your MCP connectors · several accounts · photos and files · dictation that stays on your computer (Windows only) · any folder, with or without git. [Everything it does](docs/guide.md#everything-it-does).
+
+**Is it better than one AI alone?** Not faster. What you get is a second opinion. In our larger test, one run of each:
+
+| | Codex alone | LinkAIs: one builds, one reviews |
+|---|---|---|
+| Time | **9.3 min** | 16.6 min |
+| New tokens | **36,608** | 89,551 |
+| Hidden tests | 33 of 34 | **34 of 34** |
+| Publishes your `.env` and `.git` files? | Yes | **No** |
+
+For something small and quick, one AI alone is the better choice. [How we measured it](docs/benchmark.md).
 
 ## In your terminal too
 
@@ -83,9 +94,10 @@ After five hours together an egg appears. One of these seven comes out, and move
 ```mermaid
 flowchart LR
   A[You ask] --> B[One AI proposes a plan]
-  B --> C[The other gives its opinion]
-  C --> D{You approve}
-  D --> E[They write in a copy]
+  B --> D{You approve}
+  B -->|if it is big| C[They debate the split]
+  C --> D
+  D --> E[They build in a copy]
   E --> F[The other AI reviews]
   F -->|problems| E
   F --> G{You merge}
@@ -117,7 +129,7 @@ Letting AIs loose on your code deserves a straight answer.
 
 **To uninstall,** turn off phone access and automatic start in LinkAIs, if you used them. Close it. On Windows, uninstall it from **Settings → Apps**. On macOS and Linux, run `curl -fsSL https://mateogsilvaa.github.io/linkAIs/instalar.sh | sh -s -- --quitar`. If you used the ZIP or the source, delete that folder. Then delete `.aiplatform` in your user folder, which also deletes your history and any work you have not merged.
 
-More in [SECURITY.md](SECURITY.md).
+More in [SECURITY.md](SECURITY.md) and the [threat model](docs/threat-model.md).
 
 </details>
 
@@ -129,7 +141,7 @@ npm install && npm start        # http://localhost:4317
 npm test                        # simulated AIs, no quota spent
 ```
 
-You need [Node 24+](https://nodejs.org). Ideas, bug reports and pull requests are welcome, in English or Spanish: start with [CONTRIBUTING.md](CONTRIBUTING.md).
+You need [Node 24+](https://nodejs.org). Ideas, bug reports and pull requests are welcome, in English or Spanish: start with [CONTRIBUTING.md](CONTRIBUTING.md). Also worth reading: [design decisions](docs/decisions.md) and [compatibility](docs/compatibility.md), with the versions tried and what happens when a program changes.
 
 ---
 

@@ -110,8 +110,9 @@ winget install MartinStorsjo.LLVM-MinGW.UCRT
 - **They work in a copy.** See every changed line, then merge it, discard it or ask for more.
 - **Your quota lasts.** It reads the real usage of both plans, gives more work to the AI with more room and stops at the cap you set. Tasks move to the other AI, or the job pauses.
 - **They can really work.** They run tests and programs and read the git history, as in Claude Code and Codex.
+- **A team when it pays off.** Normally one AI builds and the other reviews. If the job is large and can be divided, or if you ask for it, several share it.
 - **A team at the same time.** Up to five Claude and Codex agents write at once, each in its own copy, and LinkAIs joins their work. If you ask for something else halfway, it joins in.
-- **They talk on a board.** They debate who does what before starting. While working they post what affects the others, and you can read it and write too.
+- **They talk on a board.** They debate who does what before starting. While working they ask, warn each other and, when they disagree, propose another solution until they settle it. None finishes with a question unanswered. You can read it and write too: it reaches them right away.
 - **They spend less.** A map of the project saves each one from exploring it all, long conversations are summarised, LinkAIs runs the tests without using quota and the local AI does the small stuff.
 - **Give them a goal and leave.** They plan, work, check what is missing and go again until it is done, your quota limit is reached or they need you. Your folder waits for you.
 - **Skip the approvals, if you want.** Per project: plans start by themselves and whatever passes review is merged. Off by default.

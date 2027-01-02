@@ -70,8 +70,8 @@ export function createHelp({ S, AWAY, NAMES, dialog, closeDialog, act }) {
         steps('Instala Tailscale en el ordenador y en el móvil, con la misma cuenta. Es gratis para uso personal.', 'Pulsa «Conectar el móvil» y activa el acceso.', 'Escanea el código con la cámara y añade LinkAIs a la pantalla de inicio.'), pc(btn('Conectar el móvil', 'phone', act.phone))]],
     ]], ['Que trabajen solas', [
       ['team', 'jobs', 'En equipo', 'Varias a la vez, hablándose por un tablón', null, () => [
-        h('p', {}, 'Tú das la orden. Claude y Codex discuten quién hace qué y se ponen a la vez, cada una en su copia. Puede haber varios Codex o varios Claude.'),
-        steps('Pide algo grande. En la conversación verás el debate y el reparto.', 'Mientras trabajan, el tablón del trabajo enseña lo que se dicen.', 'Escribe tú también en el tablón: lo leen al acabar lo que tienen entre manos.'),
+        h('p', {}, 'Para lo normal, una programa y la otra revisa. Si es grande y se puede separar, o si pides que se lo repartan, Claude y Codex discuten quién hace qué y se ponen a la vez, cada una en su copia. Puede haber varios Codex o varios Claude.'),
+        steps('Pide algo grande. En la conversación verás el debate y el reparto.', 'Mientras trabajan, el tablón del trabajo enseña lo que se dicen.', 'Escribe tú también en el tablón: les llega enseguida, sin parar el trabajo.'),
         h('p', { class: 'mute' }, 'En Ajustes eliges cuántas escriben a la vez.')]],
       ['auto', 'check', 'Aprobar solo', 'Los planes empiezan y se integran sin preguntarte', S.data?.project.settings.auto ? ['ok', 'Activado'] : optional, () => [
         h('p', {}, 'Tú pides y ellas hacen el resto. Los planes empiezan solos y lo que pasa la revisión llega a tu carpeta.'),

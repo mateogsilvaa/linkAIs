@@ -20,7 +20,9 @@ function bin() {
 export const claudeBin = bin;
 const envOf = (account) => (account?.home ? { CLAUDE_CONFIG_DIR: account.home } : {});
 // Cada paso vuelve a leer toda la conversación, así que lo caro es dejarla crecer: se resume antes y los registros largos se recortan.
-const LEAN = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '120000', BASH_MAX_OUTPUT_LENGTH: '12000', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' };
+const LEAN = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '80000', BASH_MAX_OUTPUT_LENGTH: '12000', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' };
+/** LinkAIs se entera de cada paso y puede contestar: así llega el tablón a mitad de tarea y nadie acaba sin cerrar lo suyo. */
+const hooksFor = (url) => { const to = (timeout, matcher) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'http', url, timeout }] }]; return { hooks: { PreToolUse: to(10, 'Read'), PostToolUse: to(10), Stop: to(3600) } }; };
 const ISOLATED = ['--strict-mcp-config', '--setting-sources', 'project'];
 
 // Claude no tiene sandbox en Windows. Con `open` usa el modo automático de Claude Code, que decide qué es seguro;
@@ -33,7 +35,7 @@ export const claude = {
   models: async () => CLAUDE_MODELS,
   login: (account) => ({ cmd: bin(), args: ['auth', 'login'], env: envOf(account) }),
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, open, test, look, account, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, connections = [], readAlso, open, test, look, hook, account, onEvent = () => {}, signal }) {
     const tools = ['Read', 'Glob', 'Grep'];
     const auto = open && (mode === 'write' || test);
     if (mode === 'write') tools.push('Edit', 'Write');
@@ -49,6 +51,7 @@ export const claude = {
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
+    if (hook) args.push('--settings', JSON.stringify(hooksFor(hook)));
     if (schema) args.push('--json-schema', JSON.stringify(schema));
     // Puede llevar claves: va en un archivo temporal, no en la línea de comandos.
     const mcpFile = connections.length ? tempFile('json') : null;

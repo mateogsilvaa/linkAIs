@@ -162,9 +162,9 @@ function confirmBox(title, text, fn) {
 /* ---------- Pasos con pantallas reales ---------- */
 const STEPS = [
   ['pedir', ['Lo pides en el chat', 'You ask in the chat'], ['Con tus palabras. Una IA lee el proyecto y propone tareas: quién hace cada una, con qué modelo y por qué.', 'In your own words. One AI reads the project and proposes tasks: who does each one, with which model and why.']],
-  ['plan', ['Apruebas el plan', 'You approve the plan'], ['Antes, las dos discuten quién hace qué. Puedes pasar tareas de una a otra.', 'Both debate who does what first. You can move tasks from one to the other.']],
-  ['equipo', ['Trabajan a la vez', 'They work at the same time'], ['Hasta cinco agentes, cada uno en su copia y con su parte. LinkAIs junta lo que hacen.', 'Up to five agents, each in its own copy with its own part. LinkAIs joins their work.']],
-  ['tablon', ['Se hablan por un tablón', 'They talk on a board'], ['Se avisan de lo que afecta a las demás y se hacen preguntas. Tú lo lees y también puedes escribir.', 'They post what affects the others and ask questions. You can read it, and write too.']],
+  ['plan', ['Apruebas el plan', 'You approve the plan'], ['Lo normal es que una programe y la otra revise. Si es grande, antes discuten quién hace qué. Puedes pasar tareas de una a otra.', 'Usually one builds and the other reviews. If it is big, they debate who does what first. You can move tasks from one to the other.']],
+  ['equipo', ['Trabajan a la vez', 'They work at the same time'], ['En los trabajos grandes, hasta cinco agentes, cada uno en su copia y con su parte. LinkAIs junta lo que hacen.', 'On big jobs, up to five agents, each in its own copy with its own part. LinkAIs joins their work.']],
+  ['tablon', ['Se hablan por un tablón', 'They talk on a board'], ['Si son varias, se hacen preguntas mientras trabajan y, cuando no están de acuerdo, buscan una solución. Tú también puedes escribir.', 'When there are several, they ask each other questions as they work and settle their disagreements. You can write too.']],
   ['cambios', ['Decides tú', 'You decide'], ['La IA que no ha escrito el resultado lo revisa, y tú ves cada línea que ha cambiado. Lo integras, lo descartas o pides más. Si choca con tus propios cambios, LinkAIs te dice por qué y cómo arreglarlo.', 'Whoever did not write it reviews it, and you see every line that changed. Merge it, discard it or ask for more. If it clashes with your own changes, LinkAIs explains why and how to fix it.']],
 ];
 let step = 0;

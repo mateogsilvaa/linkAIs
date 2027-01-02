@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { tempFile } from '../config.js';
 import { runJsonl, ask, killTree } from '../proc.js';
 import { codexConfig } from '../connections.js';
@@ -37,6 +39,21 @@ export function tierOf(account, main = process.env.CODEX_HOME || path.join(os.ho
   return null;
 }
 
+const HOOK = fileURLToPath(new URL('../hook.mjs', import.meta.url));
+/** Las versiones que no conocen los avisos trabajan sin ellos: el tablón se lee con sus herramientas y la revisión va después. */
+let known;
+const knowsHooks = () => (known ??= new Promise((ok) => {
+  const [cmd, ...pre] = launch();
+  execFile(cmd, [...pre, 'exec', '--help'], { windowsHide: true, timeout: 15_000 }, (e, out) => ok(!e && out.includes('--dangerously-bypass-hook-trust')));
+}));
+/** Codex solo sabe avisar ejecutando una orden. El permiso es para esta llamada y para estos avisos: la configuración personal y la del proyecto no se cargan. */
+function hooksFor(url) {
+  // En Windows la orden pasa por PowerShell, que necesita «&» delante de una ruta entre comillas.
+  const q = (s) => `"${s.replaceAll('\\', '/')}"`, cmd = `${process.platform === 'win32' ? '& ' : ''}${q(process.execPath)} ${q(HOOK)} ${url}`;
+  const on = (event, timeout) => ['-c', `hooks.${event}=[{hooks=[{type="command",command=${JSON.stringify(cmd)},timeout=${timeout}}]}]`];
+  return ['--dangerously-bypass-hook-trust', ...on('PostToolUse', 10), ...on('Stop', 3600)];
+}
+
 const modelCache = new Map();
 export const codex = {
   id: 'codex',
@@ -58,18 +75,19 @@ export const codex = {
     return models;
   },
 
-  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, fast = true, connections = [], look, account, onEvent = () => {}, signal }) {
+  async run({ prompt, cwd, model, effort, mode, schema, subagents, web, fast = true, connections = [], look, hook, account, onEvent = () => {}, signal }) {
     // Sin la configuración personal: no arrastra tus MCP ni gasta su contexto.
     const args = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-c', 'approval_policy="never"',
       '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-C', cwd, subagents ? '--subagents' : '--no-subagents'];
     // Cada paso vuelve a leer toda la conversación: se resume antes y los registros largos se recortan.
-    args.push('-c', 'model_auto_compact_token_limit=120000', '-c', 'tool_output_token_limit=5000');
+    args.push('-c', 'model_auto_compact_token_limit=80000', '-c', 'tool_output_token_limit=5000');
     if (process.platform === 'win32') args.push('-c', 'windows.sandbox="elevated"');
     args.push('-c', `web_search="${web ? 'live' : 'disabled'}"`);
     const tier = fast && tierOf(account);
     if (tier) args.push('-c', `service_tier="${tier}"`);
     const mcp = codexConfig(connections);
     args.push(...mcp.args);
+    if (hook && await knowsHooks()) args.push(...hooksFor(hook));
     if (model) args.push('-m', model);
     if (effort) args.push('--effort', effort);
     let schemaFile;

@@ -4,10 +4,13 @@ import * as G from './git.js';
 import * as P from './prompts.js';
 import { createSearch } from './search.js';
 import { discover } from './connections.js';
-import { createBoard } from './board.js';
+import { createBoard, line } from './board.js';
 import { startable, beside, after, SLOTS } from './zones.js';
 import { parseProof, runProof, gist } from './proof.js';
 import { readMap, describe, drawMap } from './map.js';
+import { createWatch } from './watch.js';
+import { codeFiles } from './symbols.js';
+import { citedFiles } from './providers/local.js';
 
 class Paused extends Error {}
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}\n[…recortado]` : s ?? '');
@@ -22,6 +25,11 @@ export const spare = (models, tried) => {
 };
 /** Los subagentes releen el proyecto: solo si el plan los pide. Para ir a la vez hay varios agentes. */
 export const helps = (t) => t.provider !== 'local' && !!t.subagents;
+/** Lo que la IA local puede escribir sin riesgo: hasta tres archivos de texto o de datos, con su ruta exacta. El código, no. */
+const LIGHT = /^[^*?[{]+\.(md|txt|csv|json|ya?ml|xml|srt|po)$/i;
+export const light = (t) => t.files?.length > 0 && t.files.length <= 3 && t.files.every((f) => LIGHT.test(f.trim()) && !/(^|[\\/])(package(-lock)?|tsconfig[^/]*|\.[^/]*)\.json$/i.test(f));
+/** Cuántas tareas van una detrás de otra en la cadena más larga. */
+export const chain = (tasks) => { const deep = (t) => 1 + Math.max(0, ...t.depends_on.map((k) => tasks.find((x) => x.key === k)).filter(Boolean).map(deep)); return Math.max(0, ...tasks.map(deep)); };
 /** «Voy a parar, guarda el progreso»: se hace al momento, sin preguntar a ninguna IA. */
 export const wantsStop = (t) => t.length < 120 && !/[?¿]/.test(t) && !/^\s*no\b/i.test(t) && /\bvoy a (parar|cerrar|apagar)\b|^\s*(para|pausa|det[eé]n(te)?|p[aá]ralo|p[aá]usalo)(\s+(ya|todo|el trabajo|esto))?[\s.!]*$|\bguarda(r|ndo)?\s+(el\s+|mi\s+)?progreso(\s+(actual|y\s+(para|pausa)))?[\s.!]*$/i.test(t);
 
@@ -152,7 +160,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     };
     const poll = setInterval(async () => {
       const mins = Math.floor((Date.now() - heard) / 60_000);
-      if (mins >= 3) tell(`Sin novedades desde hace ${mins} min. Lo último: ${said || 'empezar'}`, 'tool');
+      if (mins >= 3 && !holding.has(task?.id)) tell(`Sin novedades desde hace ${mins} min. Lo último: ${said || 'empezar'}`, 'tool');
       const r = await blockedReason(providerId, db.project(project.id), pollMs / 2).catch(() => null);
       if (r) ctl.abort(Object.assign(new Paused(r), { limit: true }));
     }, pollMs);
@@ -178,6 +186,8 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     }
   }
 
+  /** Pensar mucho en todo es lo que más alarga un trabajo: el esfuerzo alto queda para lo delicado, que es lo que se revisa. */
+  const effortOf = (t, model) => { const want = /^(high|xhigh|max)$/.test(t.effort) ? (t.needs_review ? 'high' : 'medium') : t.effort; return model?.efforts.includes(want) ? want : model?.efforts.includes(t.effort) ? t.effort : ''; };
   /** Comprueba lo que ha propuesto una IA: nunca se confía en que el plan sea válido. */
   function normalizePlan(plan, project, squad) {
     const byId = Object.fromEntries(squad.map((t) => [t.id, t]));
@@ -189,14 +199,17 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     if (keys.size !== tasks.length) throw new Error('El plan repite claves de tarea');
     const out = tasks.map((t) => {
       let provider = t.provider;
-      if (!byId[provider] || byId[provider].blocked || (provider === 'local' && t.kind === 'write')) {
+      if (!byId[provider] || byId[provider].blocked || (provider === 'local' && t.kind === 'write' && !light(t))) {
         provider = (usable.find((x) => x.id === 'codex') ?? usable.find((x) => x.id === 'claude') ?? byId.codex ?? squad[0]).id;
       }
       const model = byId[provider].models.find((m) => m.id === t.model) ?? byId[provider].models.find((m) => m.isDefault || m.id === 'sonnet') ?? byId[provider].models[0];
-      return { ...t, provider, model: model?.id ?? '', effort: model?.efforts.includes(t.effort) ? t.effort : '',
+      return { ...t, provider, model: model?.id ?? '', effort: effortOf(t, model),
         subagents: helps({ ...t, provider }), files: (Array.isArray(t.files) ? t.files : []).map(String).filter((f) => f.trim() && f.length < 200).slice(0, 20), depends_on: [...new Set(t.depends_on)].filter((k) => keys.has(k) && k !== t.key),
         connections: provider === 'local' ? [] : [...new Set(t.connections ?? [])].filter((c) => project.settings.connections.includes(c)) };
     });
+    // Si una tarea cierra el trabajo y se revisa, esa revisión mira también lo de las demás: revisar cada una aparte era pagar y esperar dos veces.
+    const writing = out.filter((t) => t.kind === 'write'), last = writing.length > 2 && writing.find((t) => t.needs_review && writing.every((u) => u === t || after(t, u, out)));
+    if (last) for (const t of writing) if (t !== last) t.needs_review = false;
     const done = new Set();
     while (done.size < out.length) {
       const next = out.filter((t) => !done.has(t.key) && t.depends_on.every((k) => done.has(k)));
@@ -226,6 +239,8 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       return drawMap(await readMap(dir), { notes, max, near: (f) => mine.some((z) => z && f.file.startsWith(z)) });
     } catch { return ''; }
   }
+  const holding = new Set(); // tareas cuya IA espera a que se compruebe lo suyo
+  const proven = new Map(); // trabajo -> versión con la que ya han pasado las pruebas
   const studying = new Set();
   /** La IA local explica, sin prisa y gratis, los archivos que no se explican solos. */
   async function study(project, dir) {
@@ -296,17 +311,19 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     board.clear(project.id);
     const pin = (author, kind, words) => board.post({ projectId: project.id, author, who: NAMES[author], kind, text: words });
     const share = (p) => ['claude', 'codex', 'local'].map((id) => [id, p.tasks.filter((t) => t.provider === id).map((t) => t.title)]).filter(([, l]) => l.length).map(([id, l]) => `${NAMES[id]}: ${l.join('; ')}`).join('. ');
-    if (!project.settings.secondOpinion || plan.tasks.length < 2 || !free(second)) return plan;
+    if (!project.settings.secondOpinion || plan.tasks.filter((t) => t.provider !== 'local').length < 2 || !free(second)) return plan; // con una sola no hay reparto que discutir
     pin(lead, 'propuesta', `Propongo este reparto. ${share(plan)}.`);
     stage('opinar');
     try {
-      const { json } = await call(second, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, map: b.map, me: NAMES[second], idle: idle(plan, squad) }) }, { ...ctx, role: 'segunda opinión' });
-      const counter = json.changed ? normalizePlan(json.plan, project, squad) : plan;
+      const { json } = await call(second, { cwd: b.cwd, mode: 'read', readAlso: reading(project.id), look: G.viewEnv(b.cwd), schema: P.OPINION_SCHEMA, effort: 'low', model: second === 'claude' ? 'sonnet' : undefined, prompt: P.opinionPrompt({ project, request: text, plan, team: squad, record: b.record, map: b.map, me: NAMES[second], idle: idle(plan, squad), deep: chain(plan.tasks) > 2 ? chain(plan.tasks) : 0 }) }, { ...ctx, role: 'segunda opinión' });
+      /** El plan con los cambios de una respuesta. */
+      const apply = (p, { tasks, drop }) => { const by = new Map(tasks.map((t) => [t.key, t])); return normalizePlan({ ...p, tasks: [...p.tasks.filter((t) => !drop.includes(t.key)).map((t) => by.get(t.key) ?? t), ...tasks.filter((t) => !p.tasks.some((x) => x.key === t.key))] }, project, squad); };
+      const counter = json.changed ? apply(plan, json) : plan;
       say(project.id, second, json.comment); pin(second, 'respuesta', json.comment);
       if (!json.changed) return plan;
       stage('cerrar');
       const end = await call(lead, { cwd: b.cwd, mode: 'read', schema: P.OPINION_SCHEMA, effort: 'low', model: lead === 'claude' ? 'sonnet' : undefined, prompt: P.closePrompt({ request: text, plan, reply: json.comment, counter }) }, { ...ctx, role: 'cerrar debate' })
-        .then((x) => ({ ...x.json, final: x.json.changed ? normalizePlan(x.json.plan, project, squad) : counter }), (e) => { if (ctx.signal.aborted) throw e; return { final: counter }; });
+        .then((x) => ({ ...x.json, final: x.json.changed ? apply(counter, x.json) : counter }), (e) => { if (ctx.signal.aborted) throw e; return { final: counter }; });
       if (end.comment) { say(project.id, lead, end.comment); pin(lead, 'cierre', `${end.comment} Queda así. ${share(end.final)}.`); }
       return end.final;
     } catch (e) {
@@ -320,8 +337,9 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     for (const r of db.all("SELECT * FROM runs WHERE project_id=? AND status='proposed'", projectId)) db.update('runs', r.id, { status: 'discarded' });
     const runId = db.insert('runs', { project_id: projectId, title: plan.title, summary: plan.summary, status: 'proposed', proof: plan.check ? { text: plan.check.slice(0, 300) } : null, created_at: Date.now() });
     board.adopt(projectId, runId);
+    const ask = db.get("SELECT id FROM messages WHERE project_id=? AND author='user' ORDER BY id DESC LIMIT 1", projectId)?.id ?? null;
     for (const t of plan.tasks) {
-      db.insert('tasks', { run_id: runId, key: t.key, title: t.title, instructions: t.instructions, kind: t.kind, provider: t.provider, model: t.model, effort: t.effort,
+      db.insert('tasks', { run_id: runId, ask, key: t.key, title: t.title, instructions: t.instructions, kind: t.kind, provider: t.provider, model: t.model, effort: t.effort,
         subagents: t.subagents, needs_review: t.needs_review && t.kind === 'write', reason: t.reason, depends_on: t.depends_on, files: t.files, connections: t.connections, status: 'pending' });
     }
     say(projectId, 'plan', plan.title, { run_id: runId });
@@ -502,22 +520,64 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     throw new Paused(reason);
   }
 
-  async function review(run, task, project, cwd, sha, signal) {
+  async function review(run, task, project, cwd, sha, signal, { talk = '', passed = '', since = null } = {}) {
     const preferred = other(task.provider);
     const { id, reason } = await available(preferred, project);
     // La tarea que cierra responde del conjunto: se revisa a la vez todo lo que nadie ha revisado.
     const all = db.tasks(run.id), loose = all.filter((t) => t.kind === 'write' && t.id !== task.id && t.status === 'done' && t.base_sha && !t.review && !t.needs_review);
     const whole = loose.length && all.every((t) => t.kind !== 'write' || t.id === task.id || after(task, t, all)) ? loose : [];
     const from = whole.length ? [...whole].sort((a, b) => a.started_at - b.started_at)[0].base_sha : sha;
-    const diff = await G.reviewDiff(cwd, from);
+    // En la segunda vuelta basta con lo corregido: el resto ya lo ha visto.
+    const diff = await G.reviewDiff(cwd, since ?? from);
     const look = () => call(id, {
-      cwd, mode: 'read', test: true, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: 'medium', model: id === 'claude' ? 'sonnet' : undefined,
-      readAlso: reading(project.id), prompt: `${P.reviewPrompt({ task, sha: from, whole: whole.map((t) => t.title) })}\n${diff}`,
+      cwd, mode: 'read', test: !passed && !since, open: project.settings.open, schema: P.REVIEW_SCHEMA, effort: since ? 'low' : 'medium', model: id === 'claude' ? 'sonnet' : undefined,
+      readAlso: reading(project.id), prompt: `${P.reviewPrompt({ task, sha: from, again: !!since, whole: whole.map((t) => t.title), talk, passed, request: requestOf(task) })}\n${diff}`,
     }, { project, run, task, role: 'revisar', signal });
     // Al probar, quien revisa puede dejar archivos: no son parte del trabajo. Lo hecho ya está guardado.
     const { json } = await look().finally(() => G.resetWorktree(cwd, project.path).catch(() => {}));
     // Sin la otra IA revisa la misma que lo hizo: se guarda para avisar antes de integrar.
     return { ...json, by: id, ...(id === task.provider ? { self: reason } : {}) };
+  }
+
+  /** Revisa y lo cuenta en el tablón, donde el autor puede contestar. `gate.post` es su último mensaje de revisión. */
+  async function judge(run, task, project, cwd, sha, signal, gate) {
+    const head = await G.git(cwd, 'rev-parse', 'HEAD');
+    const talk = gate.post ? board.thread(run.id, gate.post).map((p) => line(p, 1500)).join('\n') : '';
+    const rev = await review(run, task, project, cwd, sha, signal, { talk, passed: gate.passed ? run.proof.text : '', since: gate.looks ? gate.seen : null });
+    gate.looks++; gate.rev = rev; gate.seen = head;
+    setTask(run, task, { review: rev });
+    const bad = !rev.approved && rev.issues.length > 0;
+    gate.post = board.post({ projectId: project.id, runId: run.id, author: rev.by, who: `${NAMES[rev.by]} (revisa)`, kind: bad && gate.looks < 2 ? 'revision' : 'mensaje', to: bad ? { id: task.id, who: task.who } : null,
+      text: bad ? `${gate.looks > 1 ? `Sigue sin estar bien «${task.title}»` : `He revisado «${task.title}» y hay que arreglar`}:\n${rev.issues.map((i) => `- ${i}`).join('\n')}` : `He revisado «${task.title}» y está bien. ${rev.summary}` });
+    return bad;
+  }
+  /** Lo que se mira cuando una IA dice que ha acabado, con su sesión aún abierta: así corrige sin tener que volver a leerlo todo. */
+  async function finish(run, task, project, cwd, sha, signal, gate) {
+    holding.add(task.id);
+    const now = (text) => { doing.set(task.id, text); emit({ type: 'activity', projectId: project.id, runId: run.id, taskId: task.id, provider: task.provider, role: 'comprobar', kind: 'tool', text }); };
+    try {
+      await G.commitAll(cwd, gate.looks ? `Corrige: ${task.title}` : task.title);
+      const head = await G.git(cwd, 'rev-parse', 'HEAD');
+      if (head === sha) return null;
+      if (run.proof?.cmd && gate.tests < 2 && gate.passed !== head) {
+        gate.tests++; now(`LinkAIs comprueba «${run.proof.text}»`);
+        const r = await runProof(cwd, run.proof, signal);
+        await G.resetWorktree(cwd, project.path);
+        gate.passed = r.ok ? head : null;
+        if (r.ok && !task.slot) proven.set(run.id, head);
+        if (!r.ok) return P.brokenPrompt({ cmd: run.proof.text, log: gist(r.log), last: gate.tests > 1 });
+      }
+      if (!task.needs_review || gate.looks >= 2 || gate.rev?.approved || gate.rev?.incomplete) return null;
+      now('Espera la revisión de la otra IA');
+      if (!(await judge(run, task, project, cwd, sha, signal, gate)) || gate.looks >= 2) return null;
+      setTask(run, task, { fixed: true });
+      return P.fixNowPrompt({ issues: gate.rev.issues, post: gate.post });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      await G.resetWorktree(cwd, project.path).catch(() => {});
+      gate.rev = { ...(gate.rev ?? { approved: false, issues: [], summary: '' }), incomplete: e.message };
+      return null;
+    } finally { holding.delete(task.id); }
   }
 
   /** Cómo firma en el tablón: «Codex 2» si hay más de uno trabajando. */
@@ -527,17 +587,53 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     for (let n = 1; ; n++) { const who = many || n > 1 ? `${name} ${n}` : name; if (!taken.includes(who)) return setTask(run, task, { who }); }
   }
   /** Lo que tiene a mano cada agente: el tablón y, si hay una IA local en marcha, una ayudante gratis para lo pequeño. */
-  async function assistant(run, task, project, cwd, signal) {
+  async function assistant(run, task, project, cwd, signal, check) {
     if (!helper || task.provider === 'local') return null;
     const local = (await modelsOf('local', project).catch(() => [])).length > 0 && providers.local;
-    const seat = board.seat({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who });
-    return { local: !!local, ...helper.start({ cwd, seat, ...(local ? { room: async () => (await local.room?.()) ?? 30_000,
+    const mates = () => db.tasks(run.id).filter((t) => t.id !== task.id && t.status === 'running' && t.who);
+    const seat = board.seat({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who, mates });
+    const watch = createWatch({ cwd, seat, task, local: !!local, mates: () => mates().filter((t) => t.kind === 'write'), check: (life) => check(AbortSignal.any([signal, life])),
+      warn: (mate, file) => board.post({ projectId: project.id, runId: run.id, author: 'system', who: 'LinkAIs', to: mate, text: `${task.who} está cambiando «${file}», que es de tu zona.` }) });
+    const big = await codeFiles(cwd).catch(() => 0) >= 40;
+    return { local: !!local, big, watch, ...helper.start({ cwd, seat, watch, big, ...(local ? { room: async () => (await local.room?.()) ?? 30_000,
       ask: (prompt) => call('local', { cwd, mode: 'read', prompt, writeMs: 120_000 }, { project, run, task: { id: task.id }, role: 'ayudar', signal }) } : {}) }) };
+  }
+  const requestOf = (task) => clip(task.ask ? db.get('SELECT text FROM messages WHERE id=?', task.ask)?.text : '', 12_000);
+  /** Codex puede cambiar un archivo sin abrirlo antes: los pequeños de su tarea van ya en el encargo y se ahorra esos pasos. */
+  function packOf(cwd, task) {
+    let room = 16_000;
+    return citedFiles(cwd, `${task.files.join(' ')} ${task.instructions}`, 400_000).filter((f) => f.body.length < 9000 && (room -= f.body.length) > 0).map((f) => `--- ${f.name}\n${f.body}`).join('\n');
   }
   async function execute(run, task, project, signal) {
     let aide;
-    const equip = async (cwd) => { aide?.close(); sign(run, task); aide = await assistant(run, task, project, cwd, signal); return aide; };
-    try { return await perform(run, task, project, signal, equip); } finally { aide?.close(); }
+    const drop = async () => { aide?.close(); await aide?.watch.close(); if (aide?.watch.saved) { db.setKv('trimmed', (db.kv('trimmed') ?? 0) + aide.watch.saved); aide.watch.saved = 0; } };
+    const equip = async (cwd, check) => { await drop(); sign(run, task); aide = await assistant(run, task, project, cwd, signal, check); return aide; };
+    try { return await perform(run, task, project, signal, equip); } finally { await drop(); }
+  }
+  /** La IA local escribe textos y datos: devuelve los archivos y LinkAIs los guarda, solo donde dice su tarea. */
+  async function jot(run, task, project, cwd, previous, ctx) {
+    const root = fs.realpathSync(cwd), done = [];
+    // De uno en uno, y con una segunda oportunidad sabiendo qué falló: así un detalle no manda el trabajo entero a una IA que gasta cuota.
+    for (const name of task.files.map((f) => f.trim().replaceAll('\\', '/').replace(/^\.\//, ''))) {
+      const to = path.resolve(root, name);
+      if (!to.startsWith(root + path.sep)) throw new Error(`«${name}» está fuera del proyecto`);
+      let wrong = '';
+      for (let i = 0; i < 2; i++) {
+        const r = await call('local', { cwd, mode: 'read', model: task.model, writeMs: 240_000, cite: `${task.instructions}\n${name}`, prompt: P.localWritePrompt({ project, task, name, wrong, request: clip(requestOf(task), 6000), previous: clip([previous, ...done.map(([f, b]) => `${path.basename(f)}:\n${b}`)].filter(Boolean).join('\n\n'), 6000) }) }, ctx);
+        const made = new Map([...r.text.matchAll(/^=== (.+?) ===\r?\n([\s\S]*?)\r?\n=== fin ===/gm)].map(([, f, body]) => [f.trim().replaceAll('\\', '/').replace(/^\.\//, ''), body.replace(/^```\w*\r?\n([\s\S]*?)\r?\n```$/, '$1')]));
+        const body = made.get(name);
+        wrong = body?.trim() ? '' : `no ha escrito «${name}»`;
+        if (!wrong && /\.json$/i.test(name)) try { JSON.parse(body); } catch (e) { wrong = `«${name}» no es JSON válido: ${e.message}`; }
+        if (!wrong) { done.push([to, body]); break; }
+      }
+      if (wrong) throw new Error(wrong);
+    }
+    for (const [to, body] of done) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      if (!`${fs.realpathSync(path.dirname(to))}${path.sep}`.startsWith(root + path.sep) || fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('la ruta lleva fuera del proyecto');
+      fs.writeFileSync(to, `${body.trimEnd()}\n`);
+    }
+    return { text: `He escrito ${task.files.join(', ')} con la IA local.` };
   }
   async function perform(run, task, project, signal, equip) {
     const pick = await available(task.provider, project);
@@ -560,46 +656,58 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
     const sha = task.base_sha ?? await G.git(cwd, 'rev-parse', 'HEAD');
     if (write && !resumed) setTask(run, task, { base_sha: sha });
     const all = db.tasks(run.id);
-    const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, 2500)}`).join('\n\n');
+    const previous = all.filter((t) => task.depends_on.includes(t.key)).map((t) => `### ${t.title}\n${clip(t.result, task.depends_on.length > 3 ? 1500 : 2500)}`).join('\n\n');
     const extra = await G.extras(project.path, cwd);
     const opts = { cwd, mode: write ? 'write' : 'read', test: true, open: project.settings.open, model: task.model, effort: task.effort, subagents: !!task.subagents, cite: `${task.instructions}`, web: project.settings.web, readAlso: reading(project.id, extra && project.path, task.slot && run.worktree) };
     const ctx = { project, run, task, role: 'hacer', signal };
     const map = await mapFor(project, cwd, task.files, 5000);
-    let gear = {};
+    let gear = {}, watch = null;
+    const gate = { looks: 0, tests: 0, rev: null, post: null, passed: null };
+    const check = (life) => (write ? finish(run, task, project, cwd, sha, life, gate) : Promise.resolve(null));
     const ask = async (half = resumed && !task.key.startsWith('choque'), notes = task.result) => {
-      const digest = board.digest(run.id), aide = await equip(cwd);
+      const digest = board.digest(run.id), aide = await equip(cwd, check);
+      watch = aide?.watch ?? null;
       const mates = db.tasks(run.id).filter((t) => t.id !== task.id && t.status === 'running' && t.kind === 'write' && t.who);
       const crew = aide && (write || all.length > 1) && { me: task.who, mates, zone: write ? task.files ?? [] : [], digest, common: task.slot ? run.worktree : null, port: task.slot ? 5310 + SLOTS.indexOf(task.slot) * 10 : null };
-      gear = { ...opts, connections: aide ? [...links, aide.def] : links, model: task.model, effort: task.effort };
-      return { ...gear, prompt: P.taskPrompt({ project, run, task, previous, map, crew, files: uploads(project.id), left: extra, aide: !!aide?.local, resumed: half && { sha, notes } }) };
+      gear = { ...opts, connections: aide ? [...links, aide.def] : links, hook: aide?.hook, model: task.model, effort: task.effort };
+      return { ...gear, prompt: P.taskPrompt({ project, run, task, request: requestOf(task), previous, map, crew, files: uploads(project.id), left: extra, aide: !!aide?.local, big: !!aide?.big, pack: task.provider === 'codex' ? packOf(cwd, task) : '', resumed: half && { sha, notes } }) };
     };
     let r;
-    try { r = await call(task.provider, await ask(), ctx); } catch (e) {
-      const alt = other(task.provider);
-      if (!(e.busy || e.limit) || signal.aborted || await blockedReason(alt, project)) throw e;
-      say(project.id, 'system', `${e.limit ? e.message : `${NAMES[task.provider]} está saturado`}. «${task.title}» pasa a ${NAMES[alt]}${write ? ', que sigue donde se quedó' : ''}.`);
+    const weak = task.provider === 'local';
+    try { r = weak && write ? await jot(run, task, project, cwd, previous, ctx) : await call(task.provider, await ask(), ctx); } catch (e) {
+      const alt = weak ? (await blockedReason('codex', project) ? 'claude' : 'codex') : other(task.provider);
+      if (!(weak || e.busy || e.limit) || signal.aborted || await blockedReason(alt, project)) throw e;
+      if (weak && write) await G.resetWorktree(cwd, project.path);
+      say(project.id, 'system', `${weak ? `La IA local no ha podido: ${e.message}` : e.limit ? e.message : `${NAMES[task.provider]} está saturado`}. «${task.title}» pasa a ${NAMES[alt]}${write ? ', que sigue donde se quedó' : ''}.`);
       if (write) await G.unlock(cwd);
-      setTask(run, task, { provider: alt, model: alt === 'claude' ? 'sonnet' : '', effort: '' });
-      r = await call(alt, await ask(write, task.last ?? task.result), ctx);
+      setTask(run, task, { provider: alt, model: alt === 'claude' ? (weak ? 'haiku' : 'sonnet') : '', effort: '' });
+      r = await call(alt, await ask(write && !weak, task.last ?? task.result), ctx);
     }
+    await watch?.close();
+    // Si al acabar se le pidió algo más, su resumen es lo primero que dijo.
+    if (watch?.summary && watch.summary.trim() !== r.text.trim()) r = { ...r, text: `${watch.summary}\n\n**Al cerrar:** ${r.text}` };
     setTask(run, task, { result: r.text });
-    let rev = null;
     if (write) await G.commitAll(cwd, task.title);
-    if (write && task.needs_review && (await G.git(cwd, 'rev-parse', 'HEAD')) !== sha) {
+    // Lo normal es que ya esté revisado, con su sesión abierta. Si no ha podido ser, se hace ahora.
+    let rev = gate.rev;
+    if (write && task.needs_review && !rev?.approved && !rev?.incomplete && gate.looks < 2 && (await G.git(cwd, 'rev-parse', 'HEAD')) !== sha) {
       try {
-        rev = await review(run, task, project, cwd, sha, signal);
-        setTask(run, task, { review: rev });
-        if (!rev.approved && rev.issues.length) {
+        const bad = await judge(run, task, project, cwd, sha, signal, gate);
+        if (bad && gate.looks < 2) {
           setTask(run, task, { fixed: true });
-          const f = await call(task.provider, { ...gear, model: task.model, effort: task.effort, prompt: P.fixPrompt({ task, issues: rev.issues }) }, { ...ctx, role: 'corregir' });
+          const post = gate.post, f = await call(task.provider, { ...gear, model: task.model, effort: task.effort, prompt: P.fixPrompt({ task, issues: gate.rev.issues }) }, { ...ctx, role: 'corregir' });
           setTask(run, task, { result: `${r.text}\n\n**Tras la revisión:** ${f.text}` });
-          if (await G.commitAll(cwd, `Corrige: ${task.title}`)) rev = await review(run, task, project, cwd, sha, signal);
+          board.post({ projectId: project.id, runId: run.id, taskId: task.id, author: task.provider, who: task.who ?? NAMES[task.provider], kind: 'respuesta', text: clip(f.text, 1200), replyTo: post });
+          // Si sostiene que no hay nada que cambiar, quien revisa lee sus razones.
+          await G.commitAll(cwd, `Corrige: ${task.title}`);
+          await judge(run, task, project, cwd, sha, signal, gate);
         }
+        rev = gate.rev;
       } catch (e) {
         if (signal.aborted) throw e;
         // El trabajo ya está hecho y guardado: se conserva y se avisa.
         await G.resetWorktree(cwd, project.path);
-        rev = { ...(rev ?? { approved: false, issues: [], summary: '' }), incomplete: e.message };
+        rev = { ...(gate.rev ?? { approved: false, issues: [], summary: '' }), incomplete: e.message };
       }
     }
     if (task.slot) await gather(run, task, project, cwd, sha, () => ({ ...gear, model: task.model, effort: task.effort }), ctx);
@@ -639,6 +747,8 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
   async function prove(run, project, signal) {
     const p = run.proof;
     if (!p?.cmd) return true;
+    // Si era una sola y ya han pasado con esto mismo, no hay nada nuevo que probar.
+    if (proven.get(run.id) && proven.get(run.id) === await G.git(run.worktree, 'rev-parse', 'HEAD')) return true;
     const r = await runProof(run.worktree, p, signal);
     await G.resetWorktree(run.worktree, project.path);
     const pin = (text) => board.post({ projectId: project.id, runId: run.id, author: 'system', who: 'LinkAIs', kind: 'pruebas', text });
@@ -813,7 +923,7 @@ export function createOrchestrator({ db, files, providers, quota, accounts, emit
       const task = db.get('SELECT * FROM tasks WHERE id=?', taskId);
       if (!task) throw new Error('Esa tarea no existe.');
       const run = need(task.run_id, 'proposed');
-      if (provider === 'local' && task.kind === 'write') throw new Error('La IA local no puede modificar archivos.');
+      if (provider === 'local' && task.kind === 'write' && !light(task)) throw new Error('La IA local solo puede escribir textos y datos sencillos, no código.');
       const models = await modelsOf(provider, db.project(run.project_id));
       const model = models.find((m) => m.isDefault || m.id === 'sonnet') ?? models[0];
       if (!model) throw new Error(`${NAMES[provider]} no está disponible.`);

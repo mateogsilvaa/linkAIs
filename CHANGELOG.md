@@ -2,6 +2,21 @@
 
 What changes in each version of LinkAIs. In English, like the rest of the repository's front page.
 
+## 0.3.0 · 2 January 2027
+
+We compared LinkAIs with one AI alone. It was slower and used more tokens, so this version changes how it works. [The results](docs/benchmark.md).
+
+### Changed
+- **One AI builds and the other reviews, by default.** A team is for when you ask for it, for several large and separate parts, or when one AI has no quota left.
+- **Less reading and writing.** Plans are shorter, debates only write what changes, the whole job is reviewed once, and a second look reads only the fixes.
+- **The local AI has its own turn**, so it no longer makes Claude or Codex wait.
+
+### New
+- **The board works like a conversation.** AIs ask each other questions while they work. Questions and disagreements stay open until someone answers or they settle on a solution.
+- **Long command output is trimmed** before the AI reads it. Usage shows roughly how many tokens that saved.
+- **Looking up code by name** in large projects, without opening whole files.
+- Documents on [design decisions](docs/decisions.md), [compatibility](docs/compatibility.md) and the [threat model](docs/threat-model.md), and the benchmark with its tests so that you can repeat it.
+
 ## 0.2.2 · 1 January 2027
 
 ### Changed

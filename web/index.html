@@ -53,7 +53,7 @@
   <section class="hero" id="inicio">
     <div class="pitch">
       <h1 data-en="Claude and Codex, on the same team">Claude y Codex, en el mismo equipo</h1>
-      <p data-en="Ask for something big. Several AIs share it out, work at the same time and review each other. Your folder does not change until you say so. It works with the subscriptions you already have.">Pide algo grande. Varias IAs se lo reparten, trabajan a la vez y se revisan entre ellas. Tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
+      <p data-en="Ask for what you want. One AI builds it and the other reviews it. If it is big, they share it out and work at the same time. Your folder does not change until you say so. It works with the subscriptions you already have.">Pide lo que quieras. Una IA lo hace y la otra lo revisa. Si es grande, se lo reparten y trabajan a la vez. Tu carpeta no cambia hasta que tú lo dices. Funciona con las suscripciones que ya tienes.</p>
       <div class="btns">
         <a class="btn big get" href="#instalar" data-en="Install it">Instalarla</a>
         <button class="btn big send" type="button" data-en="Send it to my computer">Enviar a mi ordenador</button>
@@ -63,7 +63,7 @@
     </div>
     <div class="try">
       <div id="demo" class="glass" role="group" aria-label="Demostración de LinkAIs" data-en-label="LinkAIs demo"></div>
-      <p class="fine" data-en="A demo with sample data. Approve the plan, or slide a task to hand it to the other AI.">Demostración con datos de ejemplo. Aprueba el plan, o desliza una tarea para pasarla a la otra IA.</p>
+      <p class="fine" data-en="A large job, with sample data. Approve the plan, or slide a task to hand it to the other AI.">Un trabajo grande, con datos de ejemplo. Aprueba el plan, o desliza una tarea para pasarla a la otra IA.</p>
     </div>
   </section>
 
@@ -100,10 +100,31 @@
     </div>
     <ul class="perks save">
       <li><h3 data-en="A map of the project">Un plano del proyecto</h3><p data-en="Each agent starts knowing what is in each file, so it does not explore everything again.">Cada agente empieza sabiendo qué hay en cada archivo y no lo explora todo otra vez.</p></li>
-      <li><h3 data-en="Short conversations">Conversaciones cortas</h3><p data-en="Long ones are summarised, and long program output is trimmed.">Las largas se resumen, y las salidas largas de los programas se recortan.</p></li>
+      <li><h3 data-en="Short conversations">Conversaciones cortas</h3><p data-en="Long ones are summarised. Repeated lines in program output are removed before the AI reads them.">Las largas se resumen. Lo repetido en la salida de los programas se quita antes de que lo lea la IA.</p></li>
       <li><h3 data-en="Tests without AI">Pruebas sin IA</h3><p data-en="LinkAIs runs them on your PC. The AIs only step in if something fails.">Las ejecuta LinkAIs en tu PC. Las IAs solo intervienen si algo falla.</p></li>
       <li><h3 data-en="Small jobs for your local AI">Lo pequeño, a tu IA local</h3><p data-en="If you have one, it summarises files and handles small requests from Claude and Codex, using no quota.">Si tienes una, resume archivos y hace encargos pequeños de Claude y Codex sin gastar cuota.</p></li>
     </ul>
+  </section>
+
+  <section id="prueba" class="wrap split">
+    <div class="lead">
+      <h2 data-en="Is it better than one AI alone?">¿Es mejor que una IA sola?</h2>
+      <p data-en="Not faster. What you get is a second opinion: the AI that did not write the code reviews it.">Más rápido, no. Lo que ganas es una segunda opinión: el código lo revisa la IA que no lo ha escrito.</p>
+      <p data-en="We gave both the same request and marked the results with tests they never saw. For something small and quick, one AI alone is the better choice.">Dimos la misma petición a los dos y la corregimos con pruebas que no habían visto. Para algo pequeño y rápido, una IA sola va mejor.</p>
+      <p><a class="btn quiet" href="https://github.com/mateogsilvaa/linkAIs/blob/main/docs/benchmark.md" data-en="How we measured it">Cómo lo medimos</a></p>
+    </div>
+    <div class="glass board">
+      <table class="versus">
+        <thead><tr><td></td><th scope="col" data-en="Codex alone">Codex solo</th><th scope="col">LinkAIs</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" data-en="Time">Tiempo</th><td class="best" data-en="9.3 min">9,3 min</td><td data-en="16.6 min">16,6 min</td></tr>
+          <tr><th scope="row" data-en="New tokens">Tokens nuevos</th><td class="best" data-en="36,608">36.608</td><td data-en="89,551">89.551</td></tr>
+          <tr><th scope="row" data-en="Hidden tests passed">Pruebas ocultas superadas</th><td data-en="33 of 34">33 de 34</td><td class="best" data-en="34 of 34">34 de 34</td></tr>
+          <tr><th scope="row" data-en="Publishes <code>.env</code> and <code>.git</code> files">Publica los archivos <code>.env</code> y <code>.git</code></th><td data-en="Yes">Sí</td><td class="best" data-en="No">No</td></tr>
+        </tbody>
+      </table>
+      <p class="fine" data-en="A static site generator, one run of each, on 2 January 2027. In LinkAIs, Codex built it and Claude reviewed it. The last row comes from that review.">Un generador de webs estáticas, una vuelta de cada, el 2 de enero de 2027. En LinkAIs programó Codex y revisó Claude. La última fila sale de esa revisión.</p>
+    </div>
   </section>
 
   <section id="conecta" class="wrap">

@@ -1,0 +1,26 @@
+// Pruebas que no ha visto ninguna. Uso: DIR=<carpeta> node --test examen.test.mjs
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+const D = process.env.DIR, C = await import(pathToFileURL(path.join(D, 'src/cuentas.js'))), S = await import(pathToFileURL(path.join(D, 'src/datos.js')));
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0), g = (o) => ({ id: '1', concepto: 'x', centimos: 1000, paga: 'Ana', partes: { Ana: 1, Luis: 1 }, fecha: '2026-08-01', ...o });
+test('repartir exacto', () => { assert.deepEqual({ ...C.repartir(100, { Ana: 1, Luis: 1, Eva: 1 }) }, { Ana: 34, Luis: 33, Eva: 33 }); assert.deepEqual({ ...C.repartir(100, { Zoe: 1, Bea: 1, Ana: 1 }) }, { Zoe: 33, Bea: 33, Ana: 34 }); });
+test('repartir por mayor resto', () => assert.deepEqual({ ...C.repartir(10, { Ana: 1, Luis: 2 }) }, { Ana: 3, Luis: 7 }));
+test('repartir con pesos decimales y cero', () => { const r = C.repartir(999, { Ana: 0.5, Luis: 1.5, Eva: 0 }); assert.equal(sum(r), 999); assert.equal(r.Eva ?? 0, 0); });
+test('repartir mucho dinero no pierde céntimos', () => { const r = C.repartir(123456789012, { a: 3, b: 7, c: 11 }); assert.equal(sum(r), 123456789012); });
+test('saldos suman cero', () => { const r = C.saldos(['Ana', 'Luis', 'Eva'], [g({}), g({ paga: 'Eva', centimos: 101, partes: { Ana: 1, Luis: 1, Eva: 1 } })]); assert.equal(sum(r), 0); assert.equal(r.Ana, 500 - 34); });
+test('saldos incluye a quien no tiene gastos', () => assert.deepEqual({ ...C.saldos(['Ana', 'Luis', 'Eva'], [g({})]) }, { Ana: 500, Luis: -500, Eva: 0 }));
+test('saldos con nombres raros', () => { const r = C.saldos(['constructor', 'Ana'], [g({ paga: 'constructor', partes: { Ana: 1 } })]); assert.equal(r.constructor, 1000); assert.equal(r.Ana, -1000); });
+test('liquidar deja a cero con pocas', () => { for (let k = 0; k < 200; k++) { const n = 2 + k % 7, s = {}; let t = 0; for (let i = 0; i < n - 1; i++) { s['p' + i] = ((k * 7919 + i * 104729) % 2001) - 1000; t += s['p' + i]; } s.z = -t; const l = C.liquidar(s), left = { ...s }; for (const { de, a, centimos } of l) { assert.ok(centimos > 0 && Number.isInteger(centimos)); left[de] += centimos; left[a] -= centimos; } assert.ok(Object.values(left).every((v) => v === 0)); assert.ok(l.length <= Math.max(0, Object.values(s).filter(Boolean).length - 1)); } });
+test('liquidar no cambia lo que recibe', () => { const s = { a: 5, b: -5 }; C.liquidar(s); assert.deepEqual(s, { a: 5, b: -5 }); });
+test('leerImporte válidos', () => { for (const [t, c] of [['12,50', 1250], ['12.5', 1250], ['1.234,56', 123456], ['1234,56 €', 123456], ['  7 ', 700], ['0,01', 1], ['1.234.567,8', 123456780], ['1,005.20', null]]) if (c) assert.equal(C.leerImporte(t), c, t); });
+test('leerImporte no válidos', () => { for (const t of ['', 'hola', '-5', '0', '0,00', '12,5,5', '1e3', '12,505', '€']) assert.equal(C.leerImporte(t), null, t); });
+test('CSV ida y vuelta', () => { const l = [g({ concepto: 'Cena, "la buena"\ncon ñ y 🍕' }), g({ id: '2', concepto: '', partes: { 'De la O, José': 1.5, "L'Aia": 2 }, paga: 'De la O, José' }), g({ id: '3', concepto: ' espacios \r\n fin ' })]; assert.deepEqual(S.deCSV(S.aCSV(l)), l); });
+test('CSV vacío', () => assert.deepEqual(S.deCSV(S.aCSV([])), []));
+test('CSV roto dice la línea', () => { const t = S.aCSV([g({}), g({ id: '2' })]).trimEnd().split(/\r?\n/); t[2] = 'solo,dos'; assert.throws(() => S.deCSV(t.join('\n')), /3/); });
+test('CSV con BOM de Excel', () => assert.deepEqual(S.deCSV('\ufeff' + S.aCSV([g({})])), [g({})]));
+const box = (v) => { let m = v; return { getItem: () => m ?? null, setItem: (_, x) => { m = String(x); }, removeItem() { m = null; } }; };
+const empty = { nombre: '', personas: [], gastos: [] };
+test('guardar y cargar', () => { const b = box(), e = { nombre: 'Roma', personas: ['Ana', 'Luis'], gastos: [g({})] }; S.guardar(e, b); assert.deepEqual(S.cargar(b), e); });
+test('cargar roto', () => { for (const v of [null, '{mal', 'null', '[]', '42', '{"personas":"x"}', '{"nombre":"a","personas":[1],"gastos":[null]}']) assert.deepEqual(S.cargar(box(v)), empty, String(v)); });
+test('almacén que falla al leer', () => assert.deepEqual(S.cargar({ getItem() { throw new Error('no'); } }), empty));
+test('ejemplo', () => { const e = JSON.parse(fs.readFileSync(path.join(D, 'datos/ejemplo.json'), 'utf8')); assert.equal(e.personas.length, 5); assert.equal(e.gastos.length, 12); for (const x of e.gastos) { assert.ok(Number.isInteger(x.centimos) && x.centimos > 0); assert.ok(e.personas.includes(x.paga)); assert.ok(Object.keys(x.partes).every((p) => e.personas.includes(p))); } assert.equal(sum(C.saldos(e.personas, e.gastos)), 0); });
+test('guía', () => assert.ok(fs.readFileSync(path.join(D, 'docs/guia.md'), 'utf8').length > 400));

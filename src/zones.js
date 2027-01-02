@@ -41,7 +41,9 @@ export function startable(tasks, going, max) {
     let slot = half ? t.slot ?? null : null;
     if (!half && max > 1 && beside(t, tasks).length) slot = [...SLOTS].find((s) => !used.has(s)) ?? null;
     if (!slot) { if (!busy().length) { out.push({ task: t, slot: null }); break; } continue; }
-    if (busy().filter(writes).length >= max) continue;
+    // La IA local va aparte: no gasta cuota ni quita el turno a las otras. De una en una, que el ordenador no da para más.
+    const free = t.provider === 'local';
+    if (busy().filter((u) => writes(u) && (u.provider === 'local') === free).length >= (free ? 1 : max)) continue;
     // Si dos se pisan, va antes la que se planeó primero.
     if (tasks.some((u) => u.id !== t.id && writes(u) && u.status !== 'done' && overlap(t, u) && !after(u, t, tasks) && (busy().some((b) => b.id === u.id) || (u.id < t.id && !half)))) continue;
     used.add(slot); out.push({ task: t, slot });

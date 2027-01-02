@@ -272,7 +272,7 @@ test('reasignar tareas solo antes de aprobar, y nunca escritura a la IA local', 
   const x = await setup(t, { local: LOCAL });
   const run = await x.plan();
   const url = `/api/tasks/${run.tasks[0].id}/assign`;
-  await assert.rejects(x.api('POST', url, { provider: 'local' }), /no puede modificar/);
+  await assert.rejects(x.api('POST', url, { provider: 'local' }), /solo puede escribir textos/);
   await x.api('POST', url, { provider: 'claude' });
   assert.equal((await x.state()).runs[0].tasks[0].provider, 'claude');
   await x.api('POST', `/api/runs/${run.id}/approve`);

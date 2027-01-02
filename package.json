@@ -1,6 +1,6 @@
 {
   "name": "linkais",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Desktop app that splits big coding projects between Claude and Codex, with your approval",

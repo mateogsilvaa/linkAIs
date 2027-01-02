@@ -31,7 +31,7 @@ export async function setup(t, { tasks = [T()], pct = {}, local = {}, onWrite, a
       if (props?.has_plan) return { json: { reply: 'Vale', has_plan: tasks.length > 0, remember, plan: { title: 'Plan', summary: 's', check, tasks } }, usage };
       if (props?.state) { const g = goal(calls, o); return { json: { reply: 'Miro', remember: [], state: g.state ?? 'sigue', plan: { title: g.tasks ? 'Vuelta' : '', summary: 's', tasks: g.tasks ?? [] } }, usage }; }
       if (props?.changed && opinion) return { json: opinion(calls.filter((c) => c.schema?.properties.changed).length), usage };
-      if (props?.changed) return { json: { comment: 'Bien', changed: false, plan: { title: '', summary: '', tasks: [] } }, usage };
+      if (props?.changed) return { json: { comment: 'Bien', changed: false, tasks: [], drop: [] }, usage };
       if (props?.approved) { const ok = approve(calls); return { json: { approved: ok, summary: 'r', issues: ok ? [] : ['falta algo'] }, usage }; }
       if (onWrite) await onWrite(o, calls); else if (o.mode === 'write') fs.writeFileSync(path.join(o.cwd, `f${calls.length}.txt`), 'x');
       return { text: 'hecho', usage };

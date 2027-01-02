@@ -6,6 +6,8 @@ LinkAIs runs agents that can edit files and execute commands on your computer, s
 
 Only the latest version of `main` gets fixes.
 
+Each threat, what stops it and what is left is in the [threat model](docs/threat-model.md).
+
 ## Known limits
 
 - Claude has no sandbox on Windows. By default, tasks and reviews use Claude Code's `auto` permission mode: it runs programs without asking and blocks what it considers risky, but it can be wrong, and nothing confines it to the working copy. Turn off **Claude puede ejecutar programas** in a project to go back to a short list of allowed commands. Even then, `npm run`, `npm install` and tests execute project code.

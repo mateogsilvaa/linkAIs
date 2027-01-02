@@ -25,6 +25,7 @@ test('zonas: qué se pisa y qué puede empezar', () => {
   const all = [t('a', ['a']), t('b', ['b']), t('c', ['b/x']), t('d', ['d']), t('z', ['a', 'b', 'd'], { depends_on: ['a', 'b', 'c', 'd'] })];
   assert.deepEqual(names(startable(all, new Map(), 3)), ['aa', 'bb', 'dc'], 'c espera a b');
   assert.deepEqual(names(startable(all, new Map(), 1)), ['a'], 'de una en una, sin copias');
+  all[3].provider = 'local'; assert.deepEqual(names(startable(all, new Map(), 2)), ['aa', 'bb', 'dc'], 'la local no quita el turno'); delete all[3].provider;
   Object.assign(all[0], { status: 'pending', base_sha: 'x', slot: 'b' });
   assert.deepEqual(names(startable(all, new Map(), 2)), ['ab', 'ba'], 'lo que quedó a medias sigue en su copia');
   for (const x of all.slice(0, 4)) x.status = 'done';
@@ -152,14 +153,13 @@ test('las pruebas las pasa LinkAIs: si algo se rompe, encarga el arreglo con el 
 });
 
 test('debate: una propone, la otra contesta y la primera cierra; quien trabaja lo ve', async (t) => {
-  const plan = (title) => ({ title, summary: 's', check: '', tasks: [W('t1', ['a'], { title }), W('t2', ['b'])] });
-  const x = await setup(t, { tasks: [W('t1', ['a']), W('t2', ['b'])], opinion: (n) => (n === 1 ? { comment: 'Me quedo la interfaz', changed: true, plan: plan('contra') } : { comment: 'De acuerdo, con un ajuste', changed: true, plan: plan('final') }) });
+  const x = await setup(t, { tasks: [W('t1', ['a']), W('t2', ['b'])], opinion: (n) => (n === 1 ? { comment: 'Me quedo la interfaz', changed: true, tasks: [W('t1', ['a'], { title: 'contra' }), W('t3', ['c'])], drop: [] } : { comment: 'De acuerdo, con un ajuste', changed: true, tasks: [W('t1', ['a'], { title: 'final' })], drop: ['t3'] }) });
   const r = await go(x);
-  assert.equal(r.tasks[0].title, 'final');
+  assert.deepEqual(r.tasks.map((k) => k.title), ['final', 't2'], 'solo cambia lo que se dice');
   const debate = x.calls.filter((c) => c.schema?.properties.changed);
   assert.deepEqual(debate.map((c) => c.id), ['codex', 'claude']);
   await x.reach('ready');
-  assert.match(x.calls.find((c) => c.mode === 'write').prompt, /Claude: Propongo este reparto[\s\S]*Codex: Me quedo la interfaz[\s\S]*Claude: De acuerdo/);
+  assert.match(x.calls.find((c) => c.mode === 'write').prompt, /Acordado[\s\S]*Claude: De acuerdo[\s\S]*Claude: Propongo este reparto[\s\S]*Codex: Me quedo la interfaz/);
 });
 
 test('la tarea que cierra se revisa con lo que hicieron las demás', async (t) => {

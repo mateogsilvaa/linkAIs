@@ -60,6 +60,11 @@ export function openDb(file) {
   column('tasks', 'files', "TEXT NOT NULL DEFAULT '[]'"); // su zona: lo que solo toca esa tarea
   column('tasks', 'slot', 'TEXT'); // la copia propia en la que escribe; null, la principal del trabajo
   column('tasks', 'who', 'TEXT'); // cómo firma en el tablón: «Codex 2»
+  column('tasks', 'ask', 'INTEGER'); // el mensaje de la persona del que sale: quien la hace lo lee tal cual
+  column('board', 'to_task', 'INTEGER'); // a quién va; null, a todas
+  column('board', 'to_who', 'TEXT');
+  column('board', 'reply_to', 'INTEGER'); // a qué mensaje contesta
+  column('board', 'open', 'INTEGER NOT NULL DEFAULT 0'); // hilo que espera respuesta o acuerdo
   column('tasks', 'started_at', 'INTEGER');
   column('tasks', 'finished_at', 'INTEGER');
   column('tasks', 'base_sha', 'TEXT'); // desde dónde empezó: si está, lo hecho a medias se conserva

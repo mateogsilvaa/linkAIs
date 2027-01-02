@@ -52,13 +52,13 @@ function rawOf(req) {
   return req;
 }
 
-async function bodyOf(req) {
+async function bodyOf(req, max = 400_000) {
   const no = (code, m) => { throw Object.assign(new Error(m), { code }); };
   if (!req.headers['content-type']?.startsWith('application/json')) no(415, 'Se esperaba JSON');
   // Se juntan los trozos antes de leerlos: una letra con tilde puede llegar partida en dos.
   const parts = [];
   let size = 0;
-  for await (const c of req) { parts.push(c); size += c.length; if (size > 400_000) no(413, 'Demasiado grande'); }
+  for await (const c of req) { parts.push(c); size += c.length; if (size > max) no(413, 'Demasiado grande'); }
   try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch { return no(400, 'La petición no se entiende.'); }
 }
 
@@ -110,6 +110,7 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
     const tokens = 'SUM(fresh_tokens+output_tokens) tokens';
     return {
       since: since.getTime(),
+      trimmed: Math.round((db.kv('trimmed') ?? 0) / 4), // tokens aproximados, a 4 caracteres cada uno
       daily: db.all(`SELECT strftime('%Y-%m-%d', created_at/1000, 'unixepoch', 'localtime') day, provider, ${tokens} ${from} GROUP BY day, provider`, ...args),
       roles: db.all(`SELECT provider, role name, COUNT(*) calls, ${tokens} ${from} GROUP BY provider, role ORDER BY tokens DESC`, ...args),
       projects: id ? [] : db.all(`SELECT (SELECT name FROM projects p WHERE p.id=u.project_id) name, COUNT(*) calls, ${tokens} ${from} GROUP BY project_id ORDER BY tokens DESC`, ...args),
@@ -369,12 +370,12 @@ export function createApp({ home = HOME, providers = { claude, codex, local }, p
       if (/^\/api\/(remote|tour|accounts|open|quit|voice\/install|connections)|\/locked$/.test(url.pathname)) return fail(403, 'Esto solo se puede cambiar en tu ordenador.');
     }
 
-    // Lo que Claude y Codex piden a la IA local mientras hacen una tarea. Nunca desde fuera.
+    // Lo que Claude y Codex piden mientras hacen una tarea, y los avisos de cada paso que dan. Nunca desde fuera.
     if (url.pathname.startsWith('/mcp/')) {
       if (away) return fail(404, 'No existe');
       if (req.method !== 'POST') return fail(405, 'No se admite');
       try {
-        const r = await helper.handle(url.pathname.slice(5), await bodyOf(req));
+        const r = await helper.handle(url.pathname.slice(5), await bodyOf(req, 20e6)) // un aviso lleva dentro lo que ha leído el agente;
         return r === undefined ? fail(404, 'No existe') : r ? reply(200, JSON.stringify(r)) : reply(202, '');
       } catch (e) { return fail(Number.isInteger(e.code) ? e.code : 400, e.message); }
     }
