@@ -1,6 +1,6 @@
 # Cómo está hecho LinkAIs
 
-Versión 0.3.0. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
+Versión 0.3.1. Describe lo que hace el código hoy, no lo que está previsto. Para instalarlo y usarlo, mira el [README](../README.es.md).
 
 ## Qué es
 

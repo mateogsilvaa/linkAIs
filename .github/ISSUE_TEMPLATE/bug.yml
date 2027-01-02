@@ -11,7 +11,7 @@ body:
     attributes: { label: Smallest way to reproduce it / La forma más corta de repetirlo, description: "An empty or public project, the exact message you sent and your settings if you changed any. / Un proyecto vacío o público, el mensaje exacto y los ajustes que hayas cambiado.", placeholder: "1. Empty folder / Carpeta vacía\n2. I ask for / Pido: «…»\n3. I approve and / Apruebo y…" }
     validations: { required: true }
   - type: input
-    attributes: { label: Versions / Versiones, description: "claude --version, codex --version", placeholder: "Windows 11, LinkAIs 0.3.0, claude 2.1.358, codex 0.180.0" }
+    attributes: { label: Versions / Versiones, description: "claude --version, codex --version", placeholder: "Windows 11, LinkAIs 0.3.1, claude 2.1.358, codex 0.180.0" }
     validations: { required: true }
   - type: textarea
     attributes: { label: Log / Registro, description: "~/.aiplatform/app.log. Remove keys and private paths. / Quita claves y rutas privadas.", render: text }

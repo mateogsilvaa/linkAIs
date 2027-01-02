@@ -42,7 +42,8 @@ const SPOTS = [
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 
 export function setupPet({ api, toast }) {
-  let state = { stage: 'none' }, el = null, spot = null, doing = 'sway', taps = 0, moveAt = 0, drawn = '';
+  let state = { stage: 'none' }, el = null, spot = null, doing = 'sway', taps = 0, moveAt = 0, stirAt = 0, drawn = '';
+  const ends = {};
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   // Encima de la caja puede haber una barra con botones: entonces se sube a ella.
   const base = (s) => (s.sel === '#composer' && ['plus', 'job'].map((id) => document.getElementById(id)).find((n) => n && !n.hidden)) || document.querySelector(s.sel);
@@ -63,16 +64,22 @@ export function setupPet({ api, toast }) {
       const open = SPOTS.filter(visible), others = open.filter((s) => s !== spot), next = any(others.length ? others : open);
       if (spot && next !== spot) act('hop', 650);
       spot = next ?? null; moveAt = Date.now() + 40_000 + Math.random() * 50_000;
-      if (spot) doing = any(spot.doing);
+      if (spot) { doing = any(spot.doing); stirAt = 0; }
     }
     const r = spot && visible(spot);
     el.hidden = !r || document.body.classList.contains('typing') || document.body.classList.contains('drawer') && !spot.sel.startsWith('#railin');
     if (!r) return;
     paint();
+    if (Date.now() > stirAt) stir();
     el.style.left = `${Math.round(r.left + r.width * spot.at - el.offsetWidth / 2)}px`;
     el.style.top = `${Math.round(r.top - el.offsetHeight + 2)}px`;
   }
-  function act(name, ms) { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); setTimeout(() => el?.classList.remove(name), ms); }
+  function act(name, ms) { el.classList.remove(name, 'awake'); void el.offsetWidth; el.classList.add(name); clearTimeout(ends[name]); ends[name] = setTimeout(() => el?.classList.remove(name), ms); }
+  /** Se mueve un rato y descansa: moverse sin parar tiene ocupado un núcleo del procesador. */
+  function stir() {
+    if (!el || ['awake', 'hop', 'joy', 'shake'].some((x) => el.classList.contains(x))) return;
+    act('awake', 6200); stirAt = Date.now() + 32_000 + Math.random() * 20_000;
+  }
   /** Te sigue con la mirada. */
   addEventListener('pointermove', (e) => {
     if (!el || el.hidden || calm.matches || state.stage !== 'pet') return;
@@ -115,7 +122,7 @@ export function setupPet({ api, toast }) {
     state = next;
     if (state.stage === 'none' || state.hidden) { el?.remove(); el = null; drawn = ''; return; }
     if (!el) {
-      el = h('button', { id: 'pet', type: 'button', onclick: () => tap().catch((e) => toast(e.message, { bad: true })), oncontextmenu: (e) => { e.preventDefault(); if (state.stage === 'pet') rename(); } });
+      el = h('button', { id: 'pet', type: 'button', onpointerenter: stir, onclick: () => tap().catch((e) => toast(e.message, { bad: true })), oncontextmenu: (e) => { e.preventDefault(); if (state.stage === 'pet') rename(); } });
       document.body.append(el);
     }
     el.setAttribute('aria-label', state.stage === 'egg' ? 'Un huevo. Tócalo tres veces' : `${called()}, tu mascota. Tócala`);

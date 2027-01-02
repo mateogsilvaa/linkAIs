@@ -37,3 +37,10 @@ test('cada mascota del motor tiene su dibujo, y solo usa los dos colores del log
   assert.deepEqual(names, KINDS);
   assert.deepEqual([...new Set(src.match(/#[0-9a-f]{6}/g))].sort(), ['#15141d', '#4d7cff', '#ec5a34']);
 });
+
+test('la mascota descansa: nada suyo se anima sin parar, que eso ocupa un núcleo', async () => {
+  const css = (await import('node:fs')).readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/([^{}]*#pet[^{}]*)\{([^{}]*)\}/g)];
+  assert.ok(rules.some(([, , body]) => /animation:/.test(body)));
+  assert.deepEqual(rules.filter(([, , body]) => /infinite/.test(body)).map(([, sel]) => sel.trim()), []);
+});

@@ -2,6 +2,12 @@
 
 What changes in each version of LinkAIs. In English, like the rest of the repository's front page.
 
+## 0.3.1 · 2 January 2027
+
+### Fixed
+- **The window no longer keeps a processor core busy when nothing is happening.** The pet never stopped moving, and on a fast screen every frame repainted the glass panels. Now it moves for a few seconds and rests, or when you point at it. On a 144 Hz screen, the idle window went from 126% of a core to between 2% and 8%.
+- The signs that the AIs are working use fewer frames, and the light of a plan waiting for you blinks for a while and then stays on.
+
 ## 0.3.0 · 2 January 2027
 
 We compared LinkAIs with one AI alone. It was slower and used more tokens, so this version changes how it works. [The results](docs/benchmark.md).
